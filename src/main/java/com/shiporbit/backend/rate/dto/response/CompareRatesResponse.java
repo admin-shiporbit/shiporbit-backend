@@ -52,7 +52,8 @@ public record CompareRatesResponse(
      * (before GST); null where the partner prices through its own API or the card has no such rate.
      * etd: [min, max] days; rating: 0-5. Both from shiporbit.partners.profiles, null until configured.
      */
-    public record Carrier(String name, String service, String initials, String color,
+    /** serviceName: partner's own option name when it offers several (e.g. "Xpressbees 1 K.G"); null otherwise. */
+    public record Carrier(String name, String service, String serviceName, String initials, String color,
                           BigDecimal baseRate, BigDecimal perKg, BigDecimal codFlat, BigDecimal codPct,
                           List<Integer> etd, BigDecimal rating, BigDecimal maxKg) { }
 

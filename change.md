@@ -5,6 +5,184 @@ Each entry: what was wrong, why the fix is the chosen approach, and exactly whic
 
 ---
 
+## 2026-11-22 — Shadowfax 5 kg limit on chargeable weight
+
+**What**: Shadowfax B2C (live API) was used when total **dead** weight <= 5 kg. Business rule changed: the limit
+applies to **chargeable** weight = max(dead, L x W x H x boxes / 5000). A light but bulky parcel (e.g. 1 kg, 30x30x30 cm
+= 5.4 kg chargeable) is no longer quoted by Shadowfax B2C.
+
+**Why this way**: new `DeliveryPartnerClient.liveLimitVolumetricDivisor()` (default empty = dead weight, unchanged for
+other clients). Shadowfax returns its configured `volumetric-divisor`, so the limit uses the same weight that is sent to
+the API.
+
+**Files**
+- `service/DeliveryPartnerClient.java` — `liveLimitVolumetricDivisor()` default; `liveMaxWeightKg()` doc.
+- `service/MarkupPartnerClient.java` — delegates it.
+- `service/ShadowfaxPartnerClient.java` — overrides it; class doc.
+- `provider/LivePartnerQuoteProvider.java` — `handlesWeight()` uses chargeable weight when the divisor is set.
+- `routing/ShadowfaxConfigProperties.java`, `application.yaml` — comments.
+- `test/.../LivePartnerWeightLimitTest.java` — chargeable cases (volumetric heavier, dead heavier, 5.0 kg inclusive).
+
+**Not verified**: not compiled / tests not run here.
+
+---
+
+## 2026-11-17 — All courier options, grouped with expand / collapse
+
+**Backend**
+- `DeliveryPartnerClient.getRates()` (default = the single `getRate()`), `RateOption(name, mode, rate)`.
+- `XpressBeesB2cPartnerClient.getRates()` returns every XpressBees option (Wallet Surface 250 gm, Surface 0.5 kg, 1 / 2 /
+  5 / 10 kg, Air 0.5 kg ...), cheapest first; names containing "air" are mode AIR (hidden on the Surface-only website).
+- `LivePartnerQuoteProvider.quoteOne()` returns a list: one Priced per option, mode from the option.
+- `QuoteResult.Priced.serviceName` (new, null for rate cards / single-option APIs; old constructor kept) ->
+  `CompareRatesResponse.Carrier.serviceName`.
+
+**Frontend** (`shiporbit-ui`)
+- `groupQuotes()` in `src/lib/rates.ts`; `serviceName` read from the response; quote key = name|service|serviceName.
+- Courier with several options -> `CourierGroupCard`: header "from Rs X", "N options · B2C, B2B", Show/Hide options;
+  each `OptionRow` has its own Rate breakdown toggle and Select. Single-option couriers unchanged. Breakdown
+  extracted into `RateBreakdown`. tsc, eslint, 55 tests pass.
+
+**Not verified**: backend not compiled here.
+
+---
+
+## 2026-11-17 — Delhivery and XpressBees: B2C and B2B both quoted, no B2C weight limit
+
+**What**
+
+Before: one result per partner, picked by weight (Delhivery B2C < 20 kg else LTL; XpressBees B2C <= 10 kg else B2B card).
+Now: both services are quoted for every weight and returned as separate results, tagged by service code.
+
+| Partner | B2C (service `B2C`) | B2B |
+|---|---|---|
+| Delhivery (1) | `DelhiveryB2cPartnerClient` (new; express-parcel pin-codes + invoice-charges APIs) | `DelhiveryPartnerClient`, now LTL only, service `B2B` |
+| XpressBees (14) | `XpressBeesB2cPartnerClient`, live API | XB-B2B rate card, service `B2B_SURFACE` (unchanged) |
+
+- `DeliveryPartnerClient`: new `serviceCode()` (default `LIVE_API`) and `replacesRateCards()` (default true;
+  XpressBees B2C = false so its B2B card is still priced).
+- `LivePartnerQuoteProvider`: several clients per partner (list of `LiveService`), results/unavailable carry the
+  client's service code, rate cards skipped only for card-replacing clients. Delhivery payment/freight mode sent to both
+  Delhivery clients.
+- Removed weight limits: `rate-aggregator.delhivery-b2c.max-weight-kg` (+ `handles()` / `isB2c()`),
+  `rate-aggregator.xpressbees-b2c.max-weight-kg`. Shadowfax B2C 5 kg limit unchanged.
+- `POST /api/v1/rates/serviceability` checks Delhivery B2C and LTL both.
+- Frontend (`shiporbit-ui/src/app/rates/page.tsx`): service labels B2C / B2B (`B2B_SURFACE` -> B2B, `LIVE_API` hidden),
+  label also in aria-labels, selected-courier text and unavailable list. tsc, eslint, 54 tests pass.
+
+**Not verified**: backend not compiled here. B2B results for light parcels will be high (XB card min 20 kg chargeable,
+Delhivery LTL minimums) - expected, since both are shown. Bulk test tool Summary still keeps the cheapest service per
+partner; the Details sheet lists both.
+
+---
+
+## 2026-11-16 — XpressBees "Request body is required" fix
+
+XpressBees intermittently answered `Request body is required` although the logged JSON body was valid (same body
+worked on other calls). Cause: JDK HttpClient defaults - HTTP/2 upgrade and a streamed body with no Content-Length.
+`XpressBeesClientConfig` now forces HTTP/1.1 and wraps the factory in `BufferingClientHttpRequestFactory`
+(Content-Length set). Also: when `status` is false the reason is taken from `data`
+("Origin Pincode Not Servicable.") so it shows in the NOT_SERVICEABLE reason.
+
+---
+
+## 2026-11-16 — Shadowfax B2C limited to 5 kg
+
+`ShadowfaxPartnerClient.liveMaxWeightKg()` = `rate-aggregator.shadowfax.max-weight-kg` (default 5, inclusive), same
+mechanism as XpressBees B2C. Above 5 kg Shadowfax is not called and has no active rate card, so it is simply absent from
+the quote. Shadowfax B2B (> 5 kg) is parked. Files: `ShadowfaxConfigProperties`, `ShadowfaxPartnerClient`,
+`LivePartnerQuoteProvider` (comment), `application.yaml`.
+
+---
+
+## 2026-11-16 — Shadowfax live rate calculator API (replaces the V18 card)
+
+**What**
+
+- `ShadowfaxPartnerClient` (partner 8, code `shadowfax`): POST `/api/v1/clients/rate_calculator/`, header
+  `Authorization: Token <SHADOWFAX_API_TOKEN>`, body `{origin_pincode, destination_pincode, weight (kg), service}`.
+  No serviceability API: a "Success" answer with shipping_rate > 0 = serviceable; an HTTP error whose body says
+  "not serviceable" = NOT_SERVICEABLE; anything else = UNKNOWN. One call per quote (answer kept 2 min per body).
+- Price: shipping_rate is pre-tax (sample: 14.22 = 18% of 79.00) -> RateResponse base = shipping_rate, gst = gst,
+  final = shipping_rate + gst. LivePartnerQuoteProvider then applies ShipOrbit margin + our GST as for other live partners.
+- Weight sent = max(dead, L x W x H x boxes / 5000) kg, because the API takes no dimensions.
+- `V19__shadowfax_live_api.sql` retires the V18 card and disables partner 8 rate services. SHADOWFAX moved to `enabled`.
+
+**Files changed**
+
+- New: `routing/ShadowfaxConfigProperties.java`, `service/ShadowfaxClientConfig.java`, `service/ShadowfaxPartnerClient.java`,
+  `service/ShadowfaxResponseParser.java`, `db/migration/V19__shadowfax_live_api.sql`, test `ShadowfaxResponseParserTest`
+- Modified: `provider/LivePartnerQuoteProvider.java` (shadowfax -> 8), `application.yaml`
+
+**Not verified / to confirm**
+
+- Not compiled here. Add `SHADOWFAX_API_TOKEN=...` to `.env`.
+- `service` for forward shipments: the sample used "reverse"; "regular" assumed (`SHADOWFAX_FORWARD_SERVICE`).
+- COD: the API takes no payment mode / COD amount (rate card said no COD charge).
+- Error / not-serviceable response wording unknown; check the first WARN log.
+
+---
+
+## 2026-11-16 — Shadowfax rate card (zones A, C, E), card DRAFT
+
+**What**
+
+- New zone condition `SAME_CITY` (origin and destination have the same CITY_CODE; no group). Needed for Shadowfax
+  zone A (intracity) without listing every city. `ZoneCondition`, `PartnerZoneRules` (match + `problems()`), DB check
+  constraints in V18.
+- `V18__shadowfax_rate_card.sql`: V8 sample cards retired, SO_ZONE_MAP sample rows deleted, service `SURFACE` +
+  card `SFX-2026-11` (DRAFT, CONTRACT): flat A 39 / B 49 / C 59 / D 59 / E 69, COD 0, RTO 0%.
+  Zone rules: 10 SAME_CITY -> A, 20 DEST_IN SPECIAL -> E, 30 BOTH_IN METRO -> C.
+
+**Still open (card stays DRAFT, SHADOWFAX stays disabled)**
+
+- Zones B / D (300 km split): no pincode distance in the engine. Lanes outside A/C/E -> ZONE_UNKNOWN.
+- Weight: flat price assumed for 0.5 kg, MAX_WEIGHT_KG 0.5 until the extra-weight rate is known.
+- Shadowfax pincode list (SO_PARTNER_PINCODE). Metro list and "northern states" (assumed North-East) to confirm.
+
+**Files changed**
+
+- New: `db/migration/V18__shadowfax_rate_card.sql`
+- Modified: `entity/ZoneCondition.java`, `engine/zone/PartnerZoneRules.java`, comments in `ZoneRule`, `ZoneRuleEntity`,
+  `ZoneConfigLoader`; test `PartnerZoneRulesTest` (+ `shadowfaxZones`)
+
+**Not verified**: not compiled / migrated here (no Gradle access).
+
+---
+
+## 2026-11-14 — XpressBees B2C live API (<= 10 kg), B2B rate card above
+
+**What**
+
+XpressBees (partner 14) is now priced by weight: total dead weight <= `rate-aggregator.xpressbees-b2c.max-weight-kg`
+(10, inclusive) -> live XpressBees B2C shipment API; heavier -> existing XB-B2B rate card (V16). No DB change.
+
+- `DeliveryPartnerClient.liveMaxWeightKg()` (default empty = live for all weights). `LivePartnerQuoteProvider`
+  registers `xpressbees` -> 14, calls a client only when the weight is within its limit, and exposes
+  `livePartnerIds(QuoteRequest)`; `RateQuoteService` skips rate cards only for those ids, so the XB card is used above 10 kg.
+  `livePartnerIds()` (pincode lookup) now returns only unlimited live partners, so XB pincode rows stay in the lookup.
+- `XpressBeesB2cPartnerClient`: one POST `/api/courier/serviceability` per quote (answer kept 2 min per request body, so
+  checkServiceability + getRate do not call twice). Empty list / status false -> NOT_SERVICEABLE; quoted option = cheapest non-air.
+- `XpressBeesTokenProvider` (fixed: response was never assigned, wrong regex, wrong property names): login `{email, password}`
+  -> `data` token; expiry from `expires_in`, else JWT `exp`, else `token-ttl-minutes` (60).
+- `XpressBeesB2cConfigProperties` rewritten (the no-arg constructor did not compile), yaml keys aligned, env placeholders fixed.
+
+**Files changed**
+
+- New: `service/XpressBeesB2cPartnerClient.java`, `service/XpressBeesB2cResponseParser.java`, `service/XpressBeesClientConfig.java`
+- Modified: `auth/XpressBeesTokenProvider.java`, `routing/XpressBeesB2cConfigProperties.java`, `util/CommonUtil.java`,
+  `service/DeliveryPartnerClient.java`, `service/MarkupPartnerClient.java`, `provider/LivePartnerQuoteProvider.java`,
+  `service/RateQuoteService.java`, `application.yaml`
+- New tests: `auth/XpressBeesTokenProviderTest`, `service/XpressBeesB2cResponseParserTest`, `provider/LivePartnerWeightLimitTest`
+
+**Not verified**
+
+Not compiled here (no Gradle/Maven access). XpressBees request/response field names, token lifetime, and whether
+`total_charges` excludes GST are from the public API shape, not a live call - check the first DEBUG curl/response.
+If `total_charges` already includes GST, set `gst` in `XpressBeesB2cResponseParser.rate()` or GST is charged twice.
+
+---
+
 ## 2026-09-05 — Rate calculator wired up: zone lookup, REST endpoint, unit tests
 
 **What**

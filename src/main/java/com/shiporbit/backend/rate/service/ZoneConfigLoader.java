@@ -82,7 +82,7 @@ public class ZoneConfigLoader {
         for (ZoneRuleEntity r : ruleRepo.findAll()) {
             // Group by (partner, model),
             rules.computeIfAbsent(new Key(r.getPartnerId(), r.getPricingModel()), k -> new ArrayList<>())
-                    // ZoneRule(seq, condition ANY / SAME_STATE / SAME_GROUP / BOTH_IN / ORIGIN_IN / DEST_IN / EITHER_IN / PAIR, group name, location key).
+                    // ZoneRule(seq, condition ANY / SAME_STATE / SAME_CITY / SAME_GROUP / BOTH_IN / ORIGIN_IN / DEST_IN / EITHER_IN / PAIR, group name, location key).
                     .add(new ZoneRule(r.getSeq(), r.getMatchCondition(), r.getGroupName(), r.getLocationKey()));
         }
 

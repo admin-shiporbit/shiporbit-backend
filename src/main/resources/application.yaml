@@ -99,7 +99,6 @@ rate-aggregator:
     api-token: ${DELHIVERY_B2C_API_TOKEN:}
     default-mode: S            # md: S = Surface, E = Express (request mode EXPRESS/AIR sends E)
     shipment-status: Delivered # ss: Delivered = forward. RTO / DTO price returns
-    max-weight-kg: 20
     volumetric-divisor: 5000   # cgm = max(dead, LxWxH/divisor) - confirm divisor with Delhivery
     pincode-endpoint: /c/api/pin-codes/json/   # B2C serviceability: ?filter_codes=<pin>
   shreemaruti:
@@ -113,7 +112,7 @@ rate-aggregator:
     # Serviceability APIs use the same auth as the rate API: Bearer id_token + tenantid (no api-key).
     serviceability-ecomm-endpoint: /gateway/serviceability/ecomm
     serviceability-hyperlocal-endpoint: /gateway/serviceability/hyperlocal
-    serviceability-carriers: [SMILE]
+    serviceability-carriers: [ SMILE ]
     serviceability-operation-type: PICKUP_DELIVERY
   # Ekart Elite live API (partner 10). Docs: https://app.elite.ekartlogistics.in/api/docs
   ekart:
@@ -127,6 +126,28 @@ rate-aggregator:
     # Required by the estimate API but not documented - confirm the value with Ekart (sent only when set).
     billing-client-type: ${EKART_BILLING_CLIENT_TYPE:}
     shipping-direction: FORWARD
+    connect-timeout-seconds: 2
+    read-timeout-seconds: 6
+  # Shadowfax B2C rate calculator API (partner 8). Static token, header "Authorization: Token <token>".
+  # Chargeable weight (max of dead, L x W x H x boxes / volumetric-divisor) <= max-weight-kg -> this API; heavier = Shadowfax B2B (not built yet -> Shadowfax not quoted).
+  shadowfax:
+    api-token: ${SHADOWFAX_API_TOKEN:}
+    router-url: ${SHADOWFAX_BASE_URL:https://dale.shadowfax.in}
+    rate-endpoint: /api/v1/clients/rate_calculator/   # POST {origin_pincode, destination_pincode, weight kg, service}
+    # "service" for forward quotes. The sample request used "reverse"; "regular" is ASSUMED for forward - confirm.
+    forward-service: ${SHADOWFAX_FORWARD_SERVICE:forward}
+    max-weight-kg: 5           # inclusive
+    volumetric-divisor: 5000   # weight sent = max(dead, LxWxH/divisor) - the API takes no dimensions
+    connect-timeout-seconds: 2
+    read-timeout-seconds: 6
+  # XpressBees B2C shipment API (partner 14), every weight. Quoted next to the XB-B2B rate card (V16), shown separately.
+  xpressbees-b2c:
+    username: ${XPRESSBEES_USERNAME:}
+    password: ${XPRESSBEES_PASSWORD:}
+    router-url: ${XPRESSBEES_BASE_URL:https://shipment.xpressbees.com}
+    login-endpoint: /api/users/login              # POST {email, password} -> {status, data: token}
+    rate-endpoint: /api/courier/serviceability    # POST lane + weight (g) -> serviceable services with charges
+    token-ttl-minutes: 60                         # used only if the login answer has no expires_in / JWT exp
     connect-timeout-seconds: 2
     read-timeout-seconds: 6
   ups:
@@ -181,8 +202,8 @@ shiporbit:
     # PIKNDEL, SAFEXPRESS, SHREE_MARUTI, XPRESSBEES. A name in neither list is not quoted.
     # 2026-11-09: only partners with verified contract data (or a live API) are on.
     # Off = sample-only data (V8) or no confirmed rate card - see claude/rate-calculator-backlog.md (BL-3).
-    enabled: [DELHIVERY, SHREE_MARUTI, AMAZON_SHIPPING, EKART, PIKNDEL, XPRESSBEES]
-    disabled: [BLUEDART, DTDC, BORZO, INDIA_POST, RIVIGO, SHADOWFAX, SAFEXPRESS, TCI]
+    enabled: [ DELHIVERY, SHREE_MARUTI, AMAZON_SHIPPING, EKART, XPRESSBEES, SHADOWFAX ]
+    disabled: [ BLUEDART, DTDC, BORZO, INDIA_POST, RIVIGO, SAFEXPRESS, TCI ]
     # Carrier display data for POST /api/v1/rates/compare. Keys = SO_DELIVERY_PARTNER_LIST.ID.
     # ETD and rating (parked until real figures exist) - add per partner, no code change needed, e.g.
     #   4: { display-name: Amazon Shipping, initials: AS, color: "#ff9900", rating: 4.3, etd-min-days: 2, etd-max-days: 4 }

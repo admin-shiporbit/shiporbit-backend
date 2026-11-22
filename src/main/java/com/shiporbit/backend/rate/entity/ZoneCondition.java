@@ -11,6 +11,8 @@ public enum ZoneCondition {
     ANY,
     /** Origin and destination are in the same state (SO_PARTNER_PINCODE.STATE_ID). */
     SAME_STATE,
+    /** Origin and destination have the same CITY_CODE (intracity, e.g. Noida and Delhi are both DELHI_NCR). No group. */
+    SAME_CITY,
     /** Both pincodes are in the group with the same value, e.g. both REGION = NORTH. */
     SAME_GROUP,
     /** Both pincodes are in the group (any value), e.g. metro to metro. */

@@ -57,9 +57,12 @@ public class ServiceabilityController {
                 request.destinationPincode(), request.weightKg(), request.paymentMode(),
                 request.partners() == null || request.partners().isEmpty() ? "ALL" : request.partners());
         if (request.wants("DELHIVERY")) {
-            String api = delhiveryB2c.handles(params) ? "B2C" : "LTL";
-            try (Flow.Scope s = Flow.begin(LOGGER, "DELHIVERY ({})", api)) {
-                results.add(result("DELHIVERY", api, delhivery.checkServiceability(params)));
+            // B2C and B2B (LTL) are both quoted since 2026-11-17, so both are checked.
+            try (Flow.Scope s = Flow.begin(LOGGER, "DELHIVERY (B2C)")) {
+                results.add(result("DELHIVERY", "B2C", delhiveryB2c.checkLane(params)));
+            }
+            try (Flow.Scope s = Flow.begin(LOGGER, "DELHIVERY (LTL)")) {
+                results.add(result("DELHIVERY", "LTL", delhivery.checkServiceability(params)));
             }
         }
         if (request.wants("SHREE_MARUTI")) {

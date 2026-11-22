@@ -57,12 +57,23 @@ public sealed interface QuoteResult permits QuoteResult.Priced, QuoteResult.Unav
             // GST,
             BigDecimal gst,
             // final total.
-            BigDecimal total
+            BigDecimal total,
+            // Partner's own option name, e.g. "Xpressbees 1 K.G"; null = none (rate cards, single-option APIs).
+            String serviceName
     ) implements QuoteResult {
         // Compact constructor:
         public Priced {
             // breakdown must exist; immutable copy.
             breakdown = List.copyOf(Objects.requireNonNull(breakdown, "breakdown"));
+        }
+
+        /** Without an option name (rate cards, single-option live APIs). */
+        public Priced(Integer partnerId, String partnerName, String serviceCode, ServiceMode mode, DataStatus dataStatus,
+                      String rateCardVersion, String locationKey, BigDecimal volumetricWeightKg,
+                      BigDecimal chargeableWeightKg, SlabInfo slab, List<ChargeLine> breakdown,
+                      BigDecimal taxableAmount, BigDecimal gst, BigDecimal total) {
+            this(partnerId, partnerName, serviceCode, mode, dataStatus, rateCardVersion, locationKey, volumetricWeightKg,
+                    chargeableWeightKg, slab, breakdown, taxableAmount, gst, total, null);
         }
 
         @Override

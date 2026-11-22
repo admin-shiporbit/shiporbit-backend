@@ -1,6 +1,6 @@
 package com.shiporbit.backend.rate.service;
 
-// Imports: Spring RestClient, config, token providers, B2C client, serviceability cache, error types.
+// Imports: Spring RestClient, config, token providers, serviceability cache, error types.
 import com.shiporbit.backend.error.ErrorCode;
 import com.shiporbit.backend.exception.PartnerApiException;
 import com.shiporbit.backend.rate.auth.CachingTokenProvider;
@@ -26,7 +26,7 @@ import java.util.Map;
 
 // Spring bean; picked up by LivePartnerQuoteProvider as partner 1.
 @Component
-// Delhivery live client (B2C below 20 kg, LTL from 20 kg).
+// Delhivery B2B live client (LTL freight API), any weight. B2C is DelhiveryB2cPartnerClient; both are quoted (2026-11-17).
 public class DelhiveryPartnerClient implements DeliveryPartnerClient {
 
     // Logger.
@@ -38,8 +38,6 @@ public class DelhiveryPartnerClient implements DeliveryPartnerClient {
     private final DelhiveryConfigProperties delhiveryConfigProperties;
     // LTL login JWT, cached until expiry.
     private final CachingTokenProvider tokenProvider;
-    // B2C (express parcel) client.
-    private final DelhiveryB2cRateClient b2cRateClient;
     // 12 h cache of pincode answers.
     private final ServiceabilityCache serviceabilityCache;
 
@@ -47,14 +45,11 @@ public class DelhiveryPartnerClient implements DeliveryPartnerClient {
     public DelhiveryPartnerClient(RestClient delhiveryClient,
                                   DelhiveryConfigProperties delhiveryConfigProperties,
                                   DelhiveryTokenFetcher delhiveryTokenFetcher,
-                                  DelhiveryB2cRateClient b2cRateClient,
                                   ServiceabilityCache serviceabilityCache) {
         // store RestClient,
         this.delhiveryClient = delhiveryClient;
         // store config,
         this.delhiveryConfigProperties = delhiveryConfigProperties;
-        // store B2C client,
-        this.b2cRateClient = b2cRateClient;
         // store cache,
         this.serviceabilityCache = serviceabilityCache;
         // CachingTokenProvider is a plain object (not a @Component) on purpose: each
@@ -79,6 +74,12 @@ public class DelhiveryPartnerClient implements DeliveryPartnerClient {
     }
 
     @Override
+    // Shown as a separate B2B result next to Delhivery B2C.
+    public String serviceCode() {
+        return "B2B";
+    }
+
+    @Override
     // Boolean form (used by other endpoints).
     public boolean isServiceable(RequestParamRecord request) {
         // Serviceable unless NOT_SERVICEABLE.
@@ -86,20 +87,13 @@ public class DelhiveryPartnerClient implements DeliveryPartnerClient {
     }
 
     /**
-     * Same weight split as getRate(): below 20 kg -> B2C pin-codes API, otherwise -> LTL pincode-service.
+     * LTL pincode-service for every weight (B2C has its own client, DelhiveryB2cPartnerClient).
      * Both origin and destination are checked; each pincode answer is cached (ServiceabilityCache).
      */
     @Override
     // Step 3d - serviceability for Delhivery.
     public Serviceability checkServiceability(RequestParamRecord request) {
-        // Weight < B2C limit (default 20 kg)?
-        if (b2cRateClient.handles(request)) {
-            // Log step.
-            com.shiporbit.backend.logging.Flow.step(LOGGER, "Delhivery: B2C pin-codes API for origin and destination");
-            // B2C pin-codes API for origin and destination (DelhiveryB2cRateClient.checkLane).
-            return b2cRateClient.checkLane(request);
-        }
-        // Otherwise LTL. Log step.
+        // LTL. Log step.
         com.shiporbit.backend.logging.Flow.step(LOGGER, "Delhivery: LTL pincode-service for origin and destination");
         // Grams -> kg, rounded up.
         long weightKg = (long) Math.ceil((request.weight() == null ? 0 : request.weight()) / 1000.0);
@@ -183,22 +177,13 @@ public class DelhiveryPartnerClient implements DeliveryPartnerClient {
     }
 
     /**
-     * Routes by dead weight: below rate-aggregator.delhivery-b2c.max-weight-kg (default 20 kg) -> B2C
-     * express-parcel API; otherwise -> LTL freight API (unchanged flow below).
+     * LTL freight API for every weight (B2C is priced separately by DelhiveryB2cPartnerClient).
      */
     @Override
     // Step 3d - rate for Delhivery (called only after SERVICEABLE).
     public RateResponse getRate(RequestParamRecord request) {
-        // Weight < B2C limit?
-        if (b2cRateClient.handles(request)) {
-            // Log step.
-            com.shiporbit.backend.logging.Flow.step(LOGGER, "Delhivery: B2C rate API ({} g < B2C limit) {} -> {}",
-                    request.weight(), request.sourcePinCode(), request.destinationPinCode());
-            // B2C invoice-charges API (DelhiveryB2cRateClient.getRate).
-            return b2cRateClient.getRate(request, partnerCode(), partnerName());
-        }
-        // Otherwise LTL. Log step.
-        com.shiporbit.backend.logging.Flow.step(LOGGER, "Delhivery: LTL rate API ({} g >= B2C limit) {} -> {}",
+        // LTL. Log step.
+        com.shiporbit.backend.logging.Flow.step(LOGGER, "Delhivery: LTL rate API ({} g) {} -> {}",
                 request.weight(), request.sourcePinCode(), request.destinationPinCode());
         // LTL bearer token.
         String token = tokenProvider.getValidToken().get("token");

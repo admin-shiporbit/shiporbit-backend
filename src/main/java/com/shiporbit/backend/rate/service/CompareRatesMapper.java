@@ -326,7 +326,7 @@ public final class CompareRatesMapper {
                 // otherwise 0; null when no COD rule.
                 : BigDecimal.ZERO.setScale(2)).orElse(null);
         // Carrier record: display name, service code, initials, colour,
-        return new Carrier(profile.displayName(), p.serviceCode(), profile.initials(), profile.color(),
+        return new Carrier(profile.displayName(), p.serviceCode(), p.serviceName(), profile.initials(), profile.color(),
                 // base rate, per kg, COD flat, COD %, ETD, rating,
                 baseRate, perKg, codFlat, codPct, profile.etd(), profile.rating(),
                 // max weight from the card (null for live APIs).

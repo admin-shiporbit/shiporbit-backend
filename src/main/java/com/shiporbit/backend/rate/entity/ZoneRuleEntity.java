@@ -33,7 +33,7 @@ public class ZoneRuleEntity {
     private ZoneCondition matchCondition;
 
     @Column(name = "GROUP_NAME", length = 30)
-    private String groupName;               // null for ANY / SAME_STATE
+    private String groupName;               // null for ANY / SAME_STATE / SAME_CITY
 
     @Column(name = "LOCATION_KEY", length = 20)
     private String locationKey;             // null for PAIR; else must match SO_RATE_SLAB.LOCATION_KEY

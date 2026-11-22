@@ -24,8 +24,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,6 +37,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * Adapter: prices partners that have a live rate API through the existing DeliveryPartnerClient
@@ -57,20 +59,26 @@ public class LivePartnerQuoteProvider {
     private static final Logger LOGGER = LoggerFactory.getLogger(LivePartnerQuoteProvider.class);
 
     /**
-     * Live client partnerCode() -> SO_DELIVERY_PARTNER_LIST.ID.
+     * Live client partnerCode() -> SO_DELIVERY_PARTNER_LIST.ID. A partner may have several clients (one per service,
+     * e.g. Delhivery B2C + B2B); each is quoted and shown separately, tagged with the client's serviceCode().
      * The ShreeMurti client is partner 13 (SHREE_MARUTI): same company, confirmed 2026-10-11.
      * UPS/DHL are not in the partner table, so they are not included here.
      */
     // Client code -> partner id in SO_DELIVERY_PARTNER_LIST:
     private static final Map<String, Integer> PARTNER_ID_BY_CLIENT_CODE = Map.of(
-            // Delhivery = 1,
+            // Delhivery = 1: B2B (LTL API) and B2C (express-parcel API), every weight, both shown,
             "delhivery", 1,
+            "delhivery-b2c", 1,
             // Shree Maruti = 13,
             "ShreeMaruti", 13,
-            // Ekart = 10 (Ekart Elite API; its rate card is retired in V17).
-            "ekart", 10);
+            // Ekart = 10 (Ekart Elite API; its rate card is retired in V17),
+            "ekart", 10,
+            // XpressBees = 14: B2C API every weight, shown next to the XB-B2B rate card (replacesRateCards = false),
+            "xpressbees", 14,
+            // Shadowfax = 8: B2C rate calculator API up to 5 kg (SFX-2026-11 card retired in V19); B2B above 5 kg not built yet.
+            "shadowfax", 8);
 
-    // Service code shown for live results.
+    /** Default service code shown for live results (clients override DeliveryPartnerClient.serviceCode()). */
     public static final String SERVICE_CODE = "LIVE_API";
 
     // Delhivery payment_mode values: "prepaid" confirmed; "cod" accepted (2026-10-11, needs cod_amount).
@@ -81,8 +89,11 @@ public class LivePartnerQuoteProvider {
     // kg -> g.
     private static final BigDecimal GRAMS_PER_KG = BigDecimal.valueOf(1000);
 
-    // partnerId -> client, in registration order.
-    private final Map<Integer, DeliveryPartnerClient> clientByPartnerId = new LinkedHashMap<>();
+    /** One registered live client and its partner id. */
+    record LiveService(int partnerId, DeliveryPartnerClient client) { }
+
+    // Registered live clients, in registration order.
+    private final List<LiveService> services = new ArrayList<>();
     // Same margin + GST policy as rate cards.
     private final MarginTaxPolicy marginTaxPolicy;
     // Per-partner timeout (shiporbit.rates.live-timeout-seconds, default 10).
@@ -92,7 +103,7 @@ public class LivePartnerQuoteProvider {
     // One virtual thread per partner call.
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
-    // Spring injects every DeliveryPartnerClient bean (Delhivery, ShreeMurti, UPS, DHL), the policy
+    // Spring injects every DeliveryPartnerClient bean (Delhivery B2B/B2C, ShreeMurti, Ekart, ...), the policy
     public LivePartnerQuoteProvider(List<DeliveryPartnerClient> clients, MarginTaxPolicy marginTaxPolicy,
                                     // and the timeout
                                     @Value("${shiporbit.rates.live-timeout-seconds:10}") long timeoutSeconds,
@@ -105,50 +116,88 @@ public class LivePartnerQuoteProvider {
             // Known partner?
             if (partnerId != null) {
                 // Register it.
-                clientByPartnerId.put(partnerId, client);
+                services.add(new LiveService(partnerId, client));
             }
         }
+        // Stable order: partner id, then service code (Spring's bean order is not guaranteed).
+        services.sort(Comparator.comparingInt(LiveService::partnerId).thenComparing(l -> l.client().serviceCode()));
         // Store policy.
         this.marginTaxPolicy = marginTaxPolicy;
         // Store timeout.
         this.timeoutSeconds = timeoutSeconds;
         // Store freight mode.
         this.delhiveryFreightMode = delhiveryFreightMode;
-        // Startup log: which partner ids are live.
-        LOGGER.info("Live rate APIs for partner ids {}", clientByPartnerId.keySet());
-    }
-
-    /** Partner ids priced by live API; their rate-card services are skipped. */
-    // Used in Step 3a: ids whose rate cards are skipped.
-    public Set<Integer> livePartnerIds() {
-        // Registered partner ids.
-        return clientByPartnerId.keySet();
+        // Startup log: which partner ids / services are live.
+        LOGGER.info("Live rate APIs: {}", services.stream()
+                .map(l -> l.partnerId() + "/" + l.client().serviceCode()).toList());
     }
 
     /**
-     * Quotes every live partner allowed by the request's partners filter, in parallel.
+     * Partner ids whose live API replaces their rate cards for every weight (no liveMaxWeightKg, replacesRateCards).
+     * XpressBees (B2C API + B2B card) and weight-limited partners are not included: their pincode rows are still used.
+     */
+    // Used by PincodeLookupService.
+    public Set<Integer> livePartnerIds() {
+        return services.stream()
+                .filter(l -> l.client().replacesRateCards() && l.client().liveMaxWeightKg().isEmpty())
+                .map(LiveService::partnerId)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** Partner ids whose rate-card services are skipped for this request: a card-replacing live client takes this weight. */
+    // Used in Step 3a: ids whose rate cards are skipped for this request.
+    public Set<Integer> livePartnerIds(QuoteRequest request) {
+        return services.stream()
+                .filter(l -> l.client().replacesRateCards() && handlesWeight(l.client(), request))
+                .map(LiveService::partnerId)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /**
+     * Limit weight within the client's live limit (inclusive)? No limit = always.
+     * Limit weight = total dead weight, or chargeable weight (max of dead, volume / divisor) when the client sets
+     * liveLimitVolumetricDivisor() (Shadowfax).
+     */
+    static boolean handlesWeight(DeliveryPartnerClient client, QuoteRequest request) {
+        // No limit -> always.
+        if (client.liveMaxWeightKg().isEmpty()) {
+            return true;
+        }
+        // Total dead weight of all packages, kg.
+        BigDecimal deadWeightKg = request.packages().stream()
+                .map(ShipmentPackage::totalDeadWeightKg)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        // Chargeable (if the client asks for it) or dead weight.
+        BigDecimal limitWeightKg = client.liveLimitVolumetricDivisor()
+                .filter(divisor -> divisor.signum() > 0)
+                .map(divisor -> deadWeightKg.max(request.packages().stream()
+                        .map(ShipmentPackage::totalVolumeCm3)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)
+                        .divide(divisor, 3, RoundingMode.HALF_UP)))
+                .orElse(deadWeightKg);
+        // Weight <= limit.
+        return limitWeightKg.compareTo(client.liveMaxWeightKg().get()) <= 0;
+    }
+
+    /**
+     * Quotes every live service allowed by the request's partners filter, in parallel.
      * @param partnerNames SO_DELIVERY_PARTNER_LIST id -> name (used for the filter and the response)
      * @param partnerAllowed partner name -> may be quoted (shiporbit.partners.enabled); others are not called at all
      */
     // Step 3d entry (called from RateQuoteService.quoteAll).
     public List<QuoteResult> quote(QuoteRequest request, Map<Integer, String> partnerNames,
                                    Predicate<String> partnerAllowed) {
-        // Partners to call.
-        Map<Integer, DeliveryPartnerClient> selected = new LinkedHashMap<>();
-        // For each registered live partner:
-        clientByPartnerId.forEach((partnerId, client) -> {
-            // its DB name (fallback: client's own name),
-            String name = partnerNames.getOrDefault(partnerId, client.partnerName());
-            // asked for in the request and allowed by shiporbit.partners.enabled / disabled?
-            if (request.includesPartner(name) && partnerAllowed.test(name)) {
-                // Select it.
-                selected.put(partnerId, client);
-            }
-        });
+        // Services to call: asked for in the request, allowed by shiporbit.partners, within the live weight limit.
+        List<LiveService> selected = services.stream()
+                .filter(l -> {
+                    String name = partnerNames.getOrDefault(l.partnerId(), l.client().partnerName());
+                    return request.includesPartner(name) && partnerAllowed.test(name) && handlesWeight(l.client(), request);
+                })
+                .toList();
         // None selected?
         if (selected.isEmpty()) {
             // Log
-            Flow.step(LOGGER, "Live partner APIs: none selected (request partners filter / shiporbit.partners)");
+            Flow.step(LOGGER, "Live partner APIs: none selected (request partners filter / shiporbit.partners / live weight limit)");
             // and return no results.
             return List.of();
         }
@@ -156,41 +205,35 @@ public class LivePartnerQuoteProvider {
         // Results of the live calls.
         List<QuoteResult> results = new ArrayList<>();
         // Nested Flow scope for the parallel calls.
-        try (Flow.Scope ignored = Flow.begin(LOGGER, "Live partner APIs: {} partner(s) in parallel, timeout {}s",
+        try (Flow.Scope ignored = Flow.begin(LOGGER, "Live partner APIs: {} service(s) in parallel, timeout {}s",
                 selected.size(), timeoutSeconds)) {
-            // partnerId -> pending result.
-            Map<Integer, Future<QuoteResult>> futures = new LinkedHashMap<>();
-            // partnerId -> reserved log branch (keeps step numbers stable across threads).
-            Map<Integer, Flow.Branch> branches = new LinkedHashMap<>();
-            // For each selected partner:
-            selected.forEach((partnerId, client) -> {
+            // Pending results, same order as selected.
+            List<Future<List<QuoteResult>>> futures = new ArrayList<>();
+            // Reserved log branches (keep step numbers stable across threads), same order.
+            List<Flow.Branch> branches = new ArrayList<>();
+            // For each selected service:
+            for (LiveService l : selected) {
                 // its name,
-                String name = partnerNames.getOrDefault(partnerId, client.partnerName());
-                // Step number reserved here (submission order), sub-steps logged by the worker thread.
+                String name = partnerNames.getOrDefault(l.partnerId(), l.client().partnerName());
                 // reserve a step number for it (e.g. 3d1, 3d2),
-                Flow.Branch branch = Flow.branch(LOGGER, "{}: live quote started", name);
-                // remember the branch,
-                branches.put(partnerId, branch);
-                // submit the call on a virtual thread:
-                futures.put(partnerId, executor.submit(() -> {
-                    // inside the partner's branch (MDC trace_id + step carried to the thread),
+                Flow.Branch branch = Flow.branch(LOGGER, "{} {}: live quote started", name, l.client().serviceCode());
+                branches.add(branch);
+                // submit the call on a virtual thread, inside the branch (MDC trace_id + step carried to the thread):
+                futures.add(executor.submit(() -> {
                     try (Flow.Scope s = branch.enter()) {
-                        // run quoteOne() = serviceability check -> rate call -> margin + GST.
-                        return quoteOne(request, partnerId, name, client);
+                        // serviceability check -> rate call -> margin + GST.
+                        return quoteOne(request, l.partnerId(), name, l.client());
                     }
                 }));
-            });
-            // Then wait for each one, in order:
-            futures.forEach((partnerId, future) -> {
-                // Timeout / failure lines are logged under that partner's step, not the parent's.
-                // inside its branch,
-                try (Flow.Scope s = branches.get(partnerId).enter()) {
-                    // wait up to timeoutSeconds and add the result (Priced or Unavailable),
-                    results.add(await(future, partnerId,
-                            // named by DB name.
-                            partnerNames.getOrDefault(partnerId, clientByPartnerId.get(partnerId).partnerName())));
+            }
+            // Then wait for each one, in order (timeout / failure lines logged under that service's step):
+            for (int i = 0; i < selected.size(); i++) {
+                LiveService l = selected.get(i);
+                try (Flow.Scope s = branches.get(i).enter()) {
+                    results.addAll(await(futures.get(i), l.partnerId(),
+                            partnerNames.getOrDefault(l.partnerId(), l.client().partnerName()), l.client().serviceCode()));
                 }
-            });
+            }
             // Count priced.
             long priced = results.stream().filter(r -> r instanceof QuoteResult.Priced).count();
             // Log summary.
@@ -201,18 +244,18 @@ public class LivePartnerQuoteProvider {
     }
 
     // One live partner, runs on a virtual thread.
-    private QuoteResult quoteOne(QuoteRequest request, Integer partnerId, String name, DeliveryPartnerClient client) {
+    private List<QuoteResult> quoteOne(QuoteRequest request, Integer partnerId, String name, DeliveryPartnerClient client) {
         // Only FORWARD supported (compare always sends FORWARD).
         if (request.direction() != ShipmentDirection.FORWARD) {
             // -> Unavailable otherwise.
-            return unavailable(partnerId, name, QuoteStatus.RATE_UNAVAILABLE,
-                    "Live API quotes FORWARD shipments only");
+            return List.of(unavailable(partnerId, name, client.serviceCode(), QuoteStatus.RATE_UNAVAILABLE,
+                    "Live API quotes FORWARD shipments only"));
         }
         // Only one package line supported (compare always sends one).
         if (request.packages().size() != 1) {
             // -> Unavailable otherwise.
-            return unavailable(partnerId, name, QuoteStatus.VALIDATION_ERROR,
-                    "Live API supports one package type per request (same box size); got " + request.packages().size());
+            return List.of(unavailable(partnerId, name, client.serviceCode(), QuoteStatus.VALIDATION_ERROR,
+                    "Live API supports one package type per request (same box size); got " + request.packages().size()));
         }
 
         // QuoteRequest -> client request (grams, pincodes, dimensions, payment mode, invoice value, options).
@@ -237,8 +280,8 @@ public class LivePartnerQuoteProvider {
                 Flow.stepWarn(LOGGER, "{}: NOT_SERVICEABLE [{}] {} ({} ms) - rate not fetched", name,
                         code(serviceability.errorCode()), serviceability.reason(), serviceabilityMs);
                 // -> Unavailable NOT_SERVICEABLE with the partner's error code; rate API is NOT called.
-                return unavailable(partnerId, name, QuoteStatus.NOT_SERVICEABLE, serviceability.errorCode(),
-                        serviceability.reason());
+                return List.of(unavailable(partnerId, name, client.serviceCode(), QuoteStatus.NOT_SERVICEABLE,
+                        serviceability.errorCode(), serviceability.reason()));
             }
             // Strict: rates are fetched only when both pincodes are confirmed serviceable.
             // UNKNOWN (serviceability API error / unreadable answer) -> no rate call, partner shown as unavailable.
@@ -248,33 +291,37 @@ public class LivePartnerQuoteProvider {
                 Flow.stepWarn(LOGGER, "{}: serviceability NOT CONFIRMED [{}] {} ({} ms) - rate not fetched", name,
                         code(serviceability.errorCode()), serviceability.reason(), serviceabilityMs);
                 // -> Unavailable PARTNER_API_ERROR (SO-SVC "serviceability unconfirmed" when no specific code); rate API NOT called.
-                return unavailable(partnerId, name, QuoteStatus.PARTNER_API_ERROR,
+                return List.of(unavailable(partnerId, name, client.serviceCode(), QuoteStatus.PARTNER_API_ERROR,
                         serviceability.errorCode() == null ? ErrorCode.SERVICEABILITY_UNCONFIRMED : serviceability.errorCode(),
-                        "Serviceability could not be confirmed: " + serviceability.reason());
+                        "Serviceability could not be confirmed: " + serviceability.reason()));
             }
             // SERVICEABLE: log and continue.
             case SERVICEABLE -> Flow.step(LOGGER, "{}: SERVICEABLE ({}) ({} ms)", name, serviceability.reason(), serviceabilityMs);
         }
         // Start rate timer.
         long t1 = System.nanoTime();
-        // Partner's rate answer.
-        RateResponse rate;
+        // Partner's options (one for most partners; every XpressBees B2C option).
+        List<DeliveryPartnerClient.RateOption> options;
         // Nested step: rate call.
-        try (Flow.Scope s = Flow.begin(LOGGER, "{}: fetching rate", name)) {
-            // Partner client's rate API (Delhivery: B2C invoice charges < 20 kg, else LTL; Shree Maruti: rate API). Errors throw PartnerApiException.
-            rate = client.getRate(params);
+        try (Flow.Scope s = Flow.begin(LOGGER, "{} {}: fetching rate", name, client.serviceCode())) {
+            // Partner client's rate API. Errors throw PartnerApiException.
+            options = client.getRates(params);
         }
-        // Partner answer -> Priced (lines + ShipOrbit margin + GST).
-        QuoteResult priced = toPriced(partnerId, name, rate);
-        // Log partner total vs customer total.
-        Flow.step(LOGGER, "{}: priced - partner total {} (GST {}), customer total {} ({} ms)", name,
-                rate.finalFreight(), rate.gst(), ((QuoteResult.Priced) priced).total(), (System.nanoTime() - t1) / 1_000_000);
+        // Each option -> Priced (lines + ShipOrbit margin + GST).
+        List<QuoteResult> priced = new ArrayList<>();
+        for (DeliveryPartnerClient.RateOption option : options) {
+            QuoteResult.Priced p = toPriced(partnerId, name, client.serviceCode(), option);
+            Flow.step(LOGGER, "{} {}{}: priced - partner total {} (GST {}), customer total {} ({} ms)", name,
+                    client.serviceCode(), option.name() == null ? "" : " / " + option.name(), option.rate().finalFreight(),
+                    option.rate().gst(), p.total(), (System.nanoTime() - t1) / 1_000_000);
+            priced.add(p);
+        }
         // Return to the waiting thread.
         return priced;
     }
 
     // Wait for one partner's future.
-    private QuoteResult await(Future<QuoteResult> future, Integer partnerId, String name) {
+    private List<QuoteResult> await(Future<List<QuoteResult>> future, Integer partnerId, String name, String serviceCode) {
         // Try:
         try {
             // block up to the timeout.
@@ -286,8 +333,8 @@ public class LivePartnerQuoteProvider {
             // log warning,
             Flow.stepWarn(LOGGER, "{}: timed out after {}s [{}]", name, timeoutSeconds, ErrorCode.PARTNER_TIMEOUT.code());
             // -> Unavailable PARTNER_API_ERROR / PARTNER_TIMEOUT.
-            return unavailable(partnerId, name, QuoteStatus.PARTNER_API_ERROR, ErrorCode.PARTNER_TIMEOUT,
-                    "Partner API timed out after " + timeoutSeconds + "s");
+            return List.of(unavailable(partnerId, name, serviceCode, QuoteStatus.PARTNER_API_ERROR, ErrorCode.PARTNER_TIMEOUT,
+                    "Partner API timed out after " + timeoutSeconds + "s"));
         // Interrupted while waiting:
         } catch (InterruptedException e) {
             // restore interrupt flag,
@@ -295,7 +342,7 @@ public class LivePartnerQuoteProvider {
             // cancel,
             future.cancel(true);
             // -> Unavailable.
-            return unavailable(partnerId, name, QuoteStatus.PARTNER_API_ERROR, "Interrupted while waiting for partner API");
+            return List.of(unavailable(partnerId, name, serviceCode, QuoteStatus.PARTNER_API_ERROR, "Interrupted while waiting for partner API"));
         // The call threw:
         } catch (ExecutionException e) {
             // Deliberate recovery boundary: one partner's failure must not fail the whole quote.
@@ -306,13 +353,13 @@ public class LivePartnerQuoteProvider {
                 // log with its error code and HTTP status,
                 Flow.stepWarn(LOGGER, "{}: failed [{}] (HTTP {}): {}", name, pae.errorCode().code(), pae.httpStatus(), pae.getMessage());
                 // -> Unavailable with that code.
-                return unavailable(partnerId, name, QuoteStatus.PARTNER_API_ERROR, pae.errorCode(), pae.getMessage());
+                return List.of(unavailable(partnerId, name, serviceCode, QuoteStatus.PARTNER_API_ERROR, pae.errorCode(), pae.getMessage()));
             }
             // Anything else: log with stack trace,
             Flow.stepError(LOGGER, "{}: unexpected error [{}]", name, ErrorCode.INTERNAL_ERROR.code(), cause);
             // -> Unavailable INTERNAL_ERROR (one partner never fails the whole quote).
-            return unavailable(partnerId, name, QuoteStatus.PARTNER_API_ERROR, ErrorCode.INTERNAL_ERROR,
-                    "Unexpected error from partner API: " + cause.getClass().getSimpleName());
+            return List.of(unavailable(partnerId, name, serviceCode, QuoteStatus.PARTNER_API_ERROR, ErrorCode.INTERNAL_ERROR,
+                    "Unexpected error from partner API: " + cause.getClass().getSimpleName()));
         }
     }
 
@@ -337,7 +384,7 @@ public class LivePartnerQuoteProvider {
         // Total dead weight in grams.
         double weightGrams = p.totalDeadWeightKg().multiply(GRAMS_PER_KG).doubleValue();
         // Is this the Delhivery client?
-        boolean isDelhivery = "delhivery".equals(clientCode);
+        boolean isDelhivery = clientCode.startsWith("delhivery");   // B2B (LTL) and B2C clients
 
         // Partner-specific options; each client reads only its own keys and ignores the rest.
         //   ShreeMurti: cod, deliveryMode, insuranceAmount.  Delhivery: codAmount (sent as cod_amount when COD).
@@ -378,7 +425,10 @@ public class LivePartnerQuoteProvider {
 
     /** RateResponse -> Priced. Lines reconcile to the partner's pre-tax total; any gap goes to ADJUSTMENT. */
     // Partner answer -> Priced.
-    private QuoteResult toPriced(Integer partnerId, String name, RateResponse rate) {
+    private QuoteResult.Priced toPriced(Integer partnerId, String name, String serviceCode,
+                                        DeliveryPartnerClient.RateOption option) {
+        // Partner answer of this option.
+        RateResponse rate = option.rate();
         // Pre-tax lines.
         List<ChargeLine> lines = new ArrayList<>();
         // BASE = partner base freight (0 when missing).
@@ -403,10 +453,10 @@ public class LivePartnerQuoteProvider {
 
         // ShipOrbit margin on pre-tax, then GST on (pre-tax + margin). Partner's GST figure is replaced by ours.
         MarginTaxPolicy.Totals totals = marginTaxPolicy.apply(lines);
-        // Priced: id, name, LIVE_API, SURFACE, no data status, version "LIVE_API",
-        return new QuoteResult.Priced(partnerId, name, SERVICE_CODE, ServiceMode.SURFACE, null, SERVICE_CODE,
+        // Priced: id, name, service code, option mode, no data status, version "LIVE_API",
+        return new QuoteResult.Priced(partnerId, name, serviceCode, option.mode(), null, SERVICE_CODE,
                 // no zone / weights / slab, lines incl. MARGIN + GST, taxable, GST, total.
-                null, null, null, null, totals.lines(), totals.taxableAmount(), totals.gst(), totals.total());
+                null, null, null, null, totals.lines(), totals.taxableAmount(), totals.gst(), totals.total(), option.name());
     }
 
     // Error code for logs.
@@ -431,16 +481,17 @@ public class LivePartnerQuoteProvider {
     }
 
     // Unavailable without an error code
-    private static QuoteResult.Unavailable unavailable(Integer partnerId, String name, QuoteStatus status, String reason) {
+    private static QuoteResult.Unavailable unavailable(Integer partnerId, String name, String serviceCode, QuoteStatus status,
+                                                       String reason) {
         // (code derived from the status).
-        return unavailable(partnerId, name, status, null, reason);
+        return unavailable(partnerId, name, serviceCode, status, null, reason);
     }
 
     // Unavailable with an error code:
-    private static QuoteResult.Unavailable unavailable(Integer partnerId, String name, QuoteStatus status,
+    private static QuoteResult.Unavailable unavailable(Integer partnerId, String name, String serviceCode, QuoteStatus status,
                                                        ErrorCode errorCode, String reason) {
         // LIVE_API / SURFACE, status, reason,
-        return new QuoteResult.Unavailable(partnerId, name, SERVICE_CODE, ServiceMode.SURFACE, null, status, reason,
+        return new QuoteResult.Unavailable(partnerId, name, serviceCode, ServiceMode.SURFACE, null, status, reason,
                 // code string (null -> derived from status in QuoteResult.Unavailable).
                 errorCode == null ? null : errorCode.code());
     }

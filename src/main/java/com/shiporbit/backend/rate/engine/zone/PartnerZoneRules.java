@@ -84,6 +84,8 @@ public record PartnerZoneRules(List<ZoneRule> rules,
             case ANY -> true;
             // SAME_STATE: both pincodes in the same state.
             case SAME_STATE -> origin.stateId() != null && origin.stateId().equals(destination.stateId());
+            // SAME_CITY: both pincodes have the same city code (Shadowfax intracity).
+            case SAME_CITY -> origin.cityCode() != null && origin.cityCode().equalsIgnoreCase(destination.cityCode());
             // SAME_GROUP: both have the same value in the group.
             case SAME_GROUP -> originValue.isPresent() && originValue.equals(destValue);
             // BOTH_IN: both are in the group.
@@ -120,7 +122,8 @@ public record PartnerZoneRules(List<ZoneRule> rules,
         // For each rule:
         for (ZoneRule rule : rules) {
             // does it need a group?
-            boolean needsGroup = rule.condition() != ZoneCondition.ANY && rule.condition() != ZoneCondition.SAME_STATE;
+            boolean needsGroup = rule.condition() != ZoneCondition.ANY && rule.condition() != ZoneCondition.SAME_STATE
+                    && rule.condition() != ZoneCondition.SAME_CITY;
             // Needs one but none exists?
             if (needsGroup && !groups.containsKey(rule.groupName())) {
                 // Record the problem.

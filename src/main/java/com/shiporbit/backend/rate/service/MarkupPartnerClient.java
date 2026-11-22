@@ -42,6 +42,26 @@ public class MarkupPartnerClient implements DeliveryPartnerClient {
         return delegate.checkServiceability(r);
     }
 
+    @Override
+    public java.util.Optional<BigDecimal> liveMaxWeightKg() {
+        return delegate.liveMaxWeightKg();
+    }
+
+    @Override
+    public java.util.Optional<BigDecimal> liveLimitVolumetricDivisor() {
+        return delegate.liveLimitVolumetricDivisor();
+    }
+
+    @Override
+    public String serviceCode() {
+        return delegate.serviceCode();
+    }
+
+    @Override
+    public boolean replacesRateCards() {
+        return delegate.replacesRateCards();
+    }
+
     public RateResponse getRate(RequestParamRecord r) {
         RateResponse rate = delegate.getRate(r);
         RateResponse markedUp = new RateResponse(

@@ -115,8 +115,9 @@ public class RateQuoteService {
             PartnerFilter.requireKnown(request.partners(), partnerNames.values());
             // Once per app run: warn about names in enabled/disabled that are not in the DB.
             warnUnknownEnabledNamesOnce(partnerNames.values());
-            // Partner ids handled by a live API (their rate cards, if any, are skipped).
-            Set<Integer> livePartners = liveProvider.livePartnerIds();
+            // Partner ids handled by a live API for this request (their rate cards, if any, are skipped).
+            // XpressBees: live B2C API up to its weight limit, so its B2B rate card is used only above it.
+            Set<Integer> livePartners = liveProvider.livePartnerIds(request);
 
             // Step 3b. Rate-card services valid on the pickup date (ACTIVE card, enabled service), then keep only those
             List<LoadedService> services = loader.servicesOn(request.pickupDate()).stream()

@@ -157,19 +157,6 @@ public class DelhiveryB2cRateClient {
         return props.apiToken().startsWith("Token ") ? props.apiToken() : "Token " + props.apiToken();
     }
 
-    /** True when this shipment should be priced on B2C: dead weight below maxWeightKg (default 20 kg). */
-    // B2C or LTL?
-    public boolean handles(RequestParamRecord request) {
-        // Dead weight below the B2C limit.
-        return isB2c(request.weight(), props.maxWeightKg());
-    }
-
-    // Pure check (unit-tested).
-    static boolean isB2c(Double deadWeightGrams, double maxWeightKg) {
-        // grams < maxKg x 1000 (e.g. < 20,000 g).
-        return deadWeightGrams != null && deadWeightGrams < maxWeightKg * 1000;
-    }
-
     // B2C rate call (only after SERVICEABLE).
     public RateResponse getRate(RequestParamRecord request, String partnerCode, String partnerName) {
         // No api-token?
@@ -188,9 +175,9 @@ public class DelhiveryB2cRateClient {
         String auth = authHeader();
 
         // Debug: request as a curl
-        LOGGER.debug("Outgoing Delhivery B2C rate request (dead weight {}g < {}kg):\n{}", request.weight(),
+        LOGGER.debug("Outgoing Delhivery B2C rate request (dead weight {}g):\n{}", request.weight(),
                 // (token masked by the log masker).
-                props.maxWeightKg(), CurlLogger.toCurl("GET", props.routerUrl() + path,
+                CurlLogger.toCurl("GET", props.routerUrl() + path,
                         Map.of("Content-Type", "application/json", "Authorization", auth), null));
         // Raw answer.
         Object response;

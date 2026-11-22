@@ -12,23 +12,13 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DelhiveryB2cRateClientTest {
 
     private static RequestParamRecord req(double grams, String paymentMode, double l, double w, double h) {
         return new RequestParamRecord(grams, "110110", "110084", new Dimension(h, w, l, 1), false,
                 paymentMode, 1500.0, "fod", false, Map.of("codAmount", 1500.0, "deliveryMode", "SURFACE"));
-    }
-
-    @Test
-    void below20kgIsB2cAt20kgAndAboveIsLtl() {
-        assertTrue(DelhiveryB2cRateClient.isB2c(19_999.0, 20));
-        assertFalse(DelhiveryB2cRateClient.isB2c(20_000.0, 20));
-        assertFalse(DelhiveryB2cRateClient.isB2c(25_000.0, 20));
-        assertFalse(DelhiveryB2cRateClient.isB2c(null, 20));
     }
 
     @Test
@@ -39,7 +29,7 @@ class DelhiveryB2cRateClientTest {
 
     @Test
     void queryMatchesDelhiveryCurl() {
-        var props = new DelhiveryB2cConfigProperties("https://staging-express.delhivery.com", null, "x", null, null, null, null, null,null,null);
+        var props = new DelhiveryB2cConfigProperties("https://staging-express.delhivery.com", null, "x", null, null, null, null, null, null);
         var client = new DelhiveryB2cRateClient(null, props, null);
         Map<String, Object> q = client.buildQuery(req(2000, "cod", 10, 10, 10));
         assertEquals("S", q.get("md"));

@@ -14,6 +14,7 @@ import static com.shiporbit.backend.rate.entity.ZoneCondition.BOTH_IN;
 import static com.shiporbit.backend.rate.entity.ZoneCondition.DEST_IN;
 import static com.shiporbit.backend.rate.entity.ZoneCondition.EITHER_IN;
 import static com.shiporbit.backend.rate.entity.ZoneCondition.PAIR;
+import static com.shiporbit.backend.rate.entity.ZoneCondition.SAME_CITY;
 import static com.shiporbit.backend.rate.entity.ZoneCondition.SAME_GROUP;
 import static com.shiporbit.backend.rate.entity.ZoneCondition.SAME_STATE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -96,6 +97,28 @@ class PartnerZoneRulesTest {
         assertEquals(Optional.empty(), XPRESSBEES.resolve(BENGALURU, NOIDA));        // S1 -> N1 not configured
         assertEquals(Optional.empty(), XPRESSBEES.resolve(NOIDA, PORT_BLAIR));       // AN has no region
         assertEquals(Optional.empty(), XPRESSBEES.resolve(pin("999999", null, null), BENGALURU));
+    }
+
+    /** Shadowfax rules from V18 (A intracity, E special destination, C metro-metro; B/D not loaded yet). */
+    private static final PartnerZoneRules SHADOWFAX = new PartnerZoneRules(
+            List.of(new ZoneRule(10, SAME_CITY, null, "A"),
+                    new ZoneRule(20, DEST_IN, "SPECIAL", "E"),
+                    new ZoneRule(30, BOTH_IN, "METRO", "C")),
+            Map.of("SPECIAL", new ZoneGroup("SPECIAL", Map.of(), Map.of(KL, "Y", AS, "Y", AN, "Y")),
+                    "METRO", new ZoneGroup("METRO",
+                            Map.of("DELHI_NCR", "Y", "MUMBAI", "Y", "BENGALURU", "Y", "CHENNAI", "Y"), Map.of())),
+            Map.of());
+
+    @Test
+    void shadowfaxZones() {
+        assertEquals(Optional.of("A"), SHADOWFAX.resolve(NOIDA, DELHI));                  // same city code across states
+        assertEquals(Optional.of("A"), SHADOWFAX.resolve(KOCHI, pin("682011", "ernakulam", KL)));  // intracity beats special
+        assertEquals(Optional.of("E"), SHADOWFAX.resolve(MUMBAI, KOCHI));
+        assertEquals(Optional.of("E"), SHADOWFAX.resolve(DELHI, PORT_BLAIR));
+        assertEquals(Optional.of("C"), SHADOWFAX.resolve(DELHI, BENGALURU));
+        assertEquals(Optional.empty(), SHADOWFAX.resolve(DELHI, LUCKNOW));                // B/D: no rule yet
+        assertEquals(Optional.empty(), SHADOWFAX.resolve(pin("1", null, UP), pin("2", null, UP)));  // null city is not "same city"
+        assertTrue(SHADOWFAX.problems().isEmpty());
     }
 
     @Test
