@@ -40,9 +40,13 @@ class EkartResponseParserTest {
     }
 
     @Test
-    void originNeedsPickupDestinationNeedsDropAndCodWithinLimit() {
-        Serviceability noPickup = EkartResponseParser.pin(pinResponse(true, false, true, true, 25000), "560008");
-        assertEquals(Serviceability.Status.NOT_SERVICEABLE, EkartResponseParser.evaluate(noPickup, "560008", true, false, BigDecimal.ZERO).status());
+    void originNeedsOnlyStatusDestinationNeedsDropAndCodWithinLimit() {
+        // forward_pickup=false is ignored for the origin (real case: 370425, priced by the estimate API).
+        Serviceability noPickup = EkartResponseParser.pin(pinResponse(true, false, true, true, 25000), "370425");
+        assertEquals(Serviceability.Status.SERVICEABLE, EkartResponseParser.evaluate(noPickup, "370425", true, false, BigDecimal.ZERO).status());
+        // status=false still blocks the origin.
+        Serviceability notServed = EkartResponseParser.pin(pinResponse(false, false, false, false, 0), "560008");
+        assertEquals(Serviceability.Status.NOT_SERVICEABLE, EkartResponseParser.evaluate(notServed, "560008", true, false, BigDecimal.ZERO).status());
 
         Serviceability served = EkartResponseParser.pin(pinResponse(true, true, true, true, 25000), "560008");
         assertEquals(Serviceability.Status.SERVICEABLE, EkartResponseParser.evaluate(served, "560008", false, true, new BigDecimal("5000")).status());

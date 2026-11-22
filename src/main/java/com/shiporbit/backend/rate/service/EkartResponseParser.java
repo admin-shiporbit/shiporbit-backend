@@ -50,15 +50,18 @@ final class EkartResponseParser {
                 + ",cod=" + yn(d.get("cod")) + ",max_cod=" + number(d.get("max_cod_amount")).toPlainString());
     }
 
-    /** Origin needs forward pickup; destination needs forward drop, and for COD: cod + amount within max_cod. */
+    /**
+     * Origin: status=true is enough. forward_pickup is NOT used: Ekart returned forward_pickup=false for 370425 while
+     * its dashboard shows the pincode as serviceable and the estimate API prices 370425 -> 480003 (checked 2026-11-22).
+     * Destination needs forward drop, and for COD: cod + amount within max_cod.
+     */
     static Serviceability evaluate(Serviceability s, String pin, boolean origin, boolean cod, BigDecimal codAmount) {
         if (s.status() != Serviceability.Status.SERVICEABLE) {
             return s;
         }
         if (origin) {
-            return DelhiveryPinParser.flag(s.reason(), "pickup")
-                    ? Serviceability.yes("Ekart origin " + pin + " pickup OK")
-                    : Serviceability.no(ErrorCode.PICKUP_NOT_AVAILABLE, "Ekart: no pickup at origin " + pin);
+            return Serviceability.yes("Ekart origin " + pin + " serviceable (forward_pickup="
+                    + (DelhiveryPinParser.flag(s.reason(), "pickup") ? "Y" : "N") + ", not used)");
         }
         if (!DelhiveryPinParser.flag(s.reason(), "drop")) {
             return Serviceability.no(ErrorCode.NOT_SERVICEABLE, "Ekart: no delivery at destination " + pin);
