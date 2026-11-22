@@ -5,6 +5,49 @@ Each entry: what was wrong, why the fix is the chosen approach, and exactly whic
 
 ---
 
+## 2026-11-23 — Amazon Shipping pincode list replaced (V20)
+
+**What**: Amazon's correct serviceable list ("green and super green", Sep): 12,098 pincodes, columns Pincode +
+Category (Super Green 9,909, Green 2,189). It replaces Amazon's 19,584 V13 rows, which were wrong.
+
+**How**: `data/generators/gen_amazon_pincodes.py` -> `V20__update_amazon_pincodes.sql` (DELETE partner 4 rows, INSERT
+new list). V13 is not edited. The sheet has no city/state, so CITY_CODE / STATE_ID come from:
+- V13's existing rows (Amazon old 10,957, XpressBees 454, Pikndel 11, TCI 25);
+- 229: city/state of pincodes with the same first 3 digits, where >= 80% agree;
+- 417 GUESSED (business decision: add every pincode): most common city of the same first 3 digits, else 2 digits.
+  District may be wrong (e.g. 263002 -> ALMORA, real Nainital), which can affect Amazon's LOCAL zone. List:
+  `data/amazon/*_guessed.csv`. Correct later from the India Post pincode directory if needed.
+- 2 Army Postal Service pincodes set by the business (OVERRIDES in the generator): 900056 -> KUSHI_NAGAR, UP;
+  900099 -> KOLKATA, WB.
+- 3 not inserted (no state possible): 290621, 290728, 290729 (no pincodes start with 29 - ask Amazon).
+  List: `*_missing.csv`.
+Flags unchanged (pickup, delivery, COD, prepaid, reverse; no ODA). Category is not stored (no column).
+
+**Result**: 12,095 rows; +1,138 added, -8,627 removed vs V13 (old list was incorrect). `*_removed.csv` lists them.
+
+**Files**: `db/migration/V20__update_amazon_pincodes.sql`, `data/generators/gen_amazon_pincodes.py`,
+`data/amazon/amazon_green_super_green_pincodes_2026-09.xlsx` (+ `_removed.csv`, `_guessed.csv`, `_missing.csv`).
+
+**Not verified**: V20 not run against a database here (same SQL shape as V13).
+
+---
+
+## 2026-11-22 — Ekart: origin no longer needs forward_pickup
+
+**What was wrong**: 370425 -> 480003 showed Ekart as NOT_SERVICEABLE ("no pickup at origin"). Ekart's serviceability
+API returned status=true but forward_pickup=false for 370425, while the Ekart dashboard lists the pincode as
+serviceable and the estimate API returns a price for this lane. The flag does not mean what we assumed.
+
+**Fix**: origin is serviceable when status=true; forward_pickup is shown in the reason but not used. Destination checks
+(forward_drop, COD, max_cod_amount) unchanged.
+
+**Files**: `service/EkartResponseParser.java` (`evaluate`), `test/.../EkartResponseParserTest.java`.
+
+**Note**: serviceability answers are cached 12 h; the cached SERVICEABLE pin answer is re-evaluated each request, so
+no restart is needed for this change once deployed. **Not verified**: not compiled here.
+
+---
+
 ## 2026-11-22 — Shadowfax 5 kg limit on chargeable weight
 
 **What**: Shadowfax B2C (live API) was used when total **dead** weight <= 5 kg. Business rule changed: the limit
