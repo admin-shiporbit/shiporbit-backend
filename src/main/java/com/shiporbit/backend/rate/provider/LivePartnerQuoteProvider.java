@@ -76,7 +76,9 @@ public class LivePartnerQuoteProvider {
             // XpressBees = 14: B2C API every weight, shown next to the XB-B2B rate card (replacesRateCards = false),
             "xpressbees", 14,
             // Shadowfax = 8: B2C rate calculator API up to 5 kg (SFX-2026-11 card retired in V19); B2B above 5 kg not built yet.
-            "shadowfax", 8);
+            "shadowfax", 8,
+            // TCI Express = 9: ShippingCostProcessOnMode API, every weight (TCI had no ACTIVE rate card).
+            "tci", 9);
 
     /** Default service code shown for live results (clients override DeliveryPartnerClient.serviceCode()). */
     public static final String SERVICE_CODE = "LIVE_API";

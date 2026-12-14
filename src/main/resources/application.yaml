@@ -140,6 +140,20 @@ rate-aggregator:
     volumetric-divisor: 5000   # weight sent = max(dead, LxWxH/divisor) - the API takes no dimensions
     connect-timeout-seconds: 2
     read-timeout-seconds: 6
+  # TCI Express live API (partner 9). Source: TCI "API V1.1" (API_B2C.docx). Credentials from env vars only.
+  # Response formats are NOT documented by TCI: check the DEBUG "TCI ... response" log lines after the first call.
+  tci:
+    username: ${TCI_USERNAME:}
+    password: ${TCI_PASSWORD:}
+    router-url: ${TCI_BASE_URL:https://api.tciexpress.in/api/DEV}   # DEV environment, as in TCI's document
+    login-endpoint: /v1/Auth/login                                    # POST {user, password} -> JWT (24 h)
+    serviceability-endpoint: /v1/Consignment/PincodeServiceable?Pincode={pincode}   # GET, one pincode
+    rate-endpoint: /v1/Consignment/ShippingCostProcessOnMode          # POST shipping cost
+    weight-unit: ${TCI_WEIGHT_UNIT:KG}      # productWeight / volumetricWeight unit - KG assumed, confirm with TCI (G = grams)
+    volumetric-divisor: 5000                # volumetricWeight = L x W x H (cm) x boxes / divisor - confirm with TCI
+    fod-flag: ${TCI_FOD_FLAG:T}             # as in TCI's sample; meaning not documented
+    connect-timeout-seconds: 2
+    read-timeout-seconds: 6
   # XpressBees B2C shipment API (partner 14), every weight. Quoted next to the XB-B2B rate card (V16), shown separately.
   xpressbees-b2c:
     username: ${XPRESSBEES_USERNAME:}
@@ -148,6 +162,7 @@ rate-aggregator:
     login-endpoint: /api/users/login              # POST {email, password} -> {status, data: token}
     rate-endpoint: /api/courier/serviceability    # POST lane + weight (g) -> serviceable services with charges
     token-ttl-minutes: 60                         # used only if the login answer has no expires_in / JWT exp
+    included-gst-percent: 18                      # XpressBees charges include GST: taken out before ShipOrbit margin + GST (0 = no GST in charges)
     connect-timeout-seconds: 2
     read-timeout-seconds: 6
   ups:
@@ -202,8 +217,8 @@ shiporbit:
     # PIKNDEL, SAFEXPRESS, SHREE_MARUTI, XPRESSBEES. A name in neither list is not quoted.
     # 2026-11-09: only partners with verified contract data (or a live API) are on.
     # Off = sample-only data (V8) or no confirmed rate card - see claude/rate-calculator-backlog.md (BL-3).
-    enabled: [ DELHIVERY, SHREE_MARUTI, AMAZON_SHIPPING, EKART, XPRESSBEES, SHADOWFAX ]
-    disabled: [ BLUEDART, DTDC, BORZO, INDIA_POST, RIVIGO, SAFEXPRESS, TCI ]
+    enabled: [ DELHIVERY, SHREE_MARUTI, AMAZON_SHIPPING, EKART, XPRESSBEES, SHADOWFAX, TCI ]
+    disabled: [ BLUEDART, DTDC, BORZO, INDIA_POST, RIVIGO, SAFEXPRESS ]
     # Carrier display data for POST /api/v1/rates/compare. Keys = SO_DELIVERY_PARTNER_LIST.ID.
     # ETD and rating (parked until real figures exist) - add per partner, no code change needed, e.g.
     #   4: { display-name: Amazon Shipping, initials: AS, color: "#ff9900", rating: 4.3, etd-min-days: 2, etd-max-days: 4 }

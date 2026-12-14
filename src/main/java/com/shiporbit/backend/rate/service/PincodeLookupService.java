@@ -7,8 +7,10 @@ import com.shiporbit.backend.rate.cache.PartnerDirectory;
 import com.shiporbit.backend.rate.dto.response.PincodeLookupResponse;
 import com.shiporbit.backend.rate.dto.response.PincodeLookupResponse.PartnerCoverage;
 import com.shiporbit.backend.rate.entity.PartnerPincodeEntity;
+import com.shiporbit.backend.rate.entity.PincodeMasterEntity;
 import com.shiporbit.backend.rate.provider.LivePartnerQuoteProvider;
 import com.shiporbit.backend.rate.repository.PartnerPincodeRepository;
+import com.shiporbit.backend.rate.repository.PincodeMasterRepository;
 import com.shiporbit.backend.rate.routing.PartnerAllowlistProperties;
 import com.shiporbit.backend.rate.routing.PartnerProfileProperties;
 import com.shiporbit.backend.repository.StateRepository;
@@ -25,16 +27,19 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Single-pincode lookup from ShipOrbit's pincode list (SO_PARTNER_PINCODE), for the website's pincode fields.
+ * Single-pincode lookup for the website's pincode fields: SO_PARTNER_PINCODE first, SO_PINCODE_MASTER as fallback.
  * <ul>
- *   <li>Live-API partners' rows are ignored: they are sample seed rows, and those partners are checked per
- *       route by their own APIs at quote time.</li>
+ *   <li>Every partner's rows are used, live-API partners included (Ekart's rows are its real list; until
+ *       2026-11-24 they were dropped, which gave 404 for 5,656 valid pincodes once Amazon's list was corrected).
+ *       Live partners are still checked per route by their own APIs at quote time.</li>
+ *   <li>No partner row: SO_PINCODE_MASTER gives the location (pincode valid, serviceable = false, no partners);
+ *       the quote decides who serves the route. In neither table: 404.</li>
  *   <li>Location = the CITY_CODE + STATE_ID most enabled partners agree on (ties: lowest partner id), so one
  *       partner's odd row does not decide it; all partners' rows only when no enabled partner has the pincode.</li>
  *   <li>Coverage = enabled partners only (shiporbit.partners.enabled / disabled). A pincode known only to
  *       disabled partners is still found (location shown) but serviceable = false.</li>
  * </ul>
- * One indexed query (SO_IDX_PARTNER_PINCODE_PIN) + one by-id state read.
+ * One indexed query (SO_IDX_PARTNER_PINCODE_PIN) + one by-id state read (+ one by-id master read when no partner row).
  */
 @Service
 @Transactional(readOnly = true)
@@ -49,30 +54,42 @@ public class PincodeLookupService {
     private final PartnerAllowlistProperties allowlist;
     private final PartnerProfileProperties profiles;
     private final LivePartnerQuoteProvider liveProvider;
+    private final PincodeMasterRepository masterRepo;
 
     public PincodeLookupService(PartnerPincodeRepository pincodeRepo, StateRepository stateRepo,
                                 PartnerDirectory partnerDirectory, PartnerAllowlistProperties allowlist,
-                                PartnerProfileProperties profiles, LivePartnerQuoteProvider liveProvider) {
+                                PartnerProfileProperties profiles, LivePartnerQuoteProvider liveProvider,
+                                PincodeMasterRepository masterRepo) {
         this.pincodeRepo = pincodeRepo;
         this.stateRepo = stateRepo;
         this.partnerDirectory = partnerDirectory;
         this.allowlist = allowlist;
         this.profiles = profiles;
         this.liveProvider = liveProvider;
+        this.masterRepo = masterRepo;
     }
 
     public PincodeLookupResponse lookup(String pincode) {
         Set<Integer> livePartners = liveProvider.livePartnerIds();
         List<PartnerPincodeEntity> rows = pincodeRepo.findByIdPincode(pincode).stream()
-                .filter(r -> !livePartners.contains(r.getId().getPartnerId()))
                 .sorted(Comparator.comparing(r -> r.getId().getPartnerId()))
                 .toList();
+        Map<Integer, String> names = partnerDirectory.names();
         if (rows.isEmpty()) {
-            Flow.step(LOGGER, "Pincode {}: not in the pincode list", pincode);
-            throw new PincodeNotFoundException("Pincode " + pincode + " is not in our pincode list");
+            // No partner lists it: location from the pincode master, coverage unknown until rates are fetched.
+            PincodeMasterEntity master = masterRepo.findById(pincode).orElse(null);
+            if (master == null) {
+                Flow.step(LOGGER, "Pincode {}: not in the pincode list or the pincode master", pincode);
+                throw new PincodeNotFoundException("Pincode " + pincode + " is not in our pincode list");
+            }
+            StateEntity state = stateRepo.findById(master.getStateId()).orElse(null);
+            Flow.step(LOGGER, "Pincode {}: {} / {} from pincode master ({}), no partner lists it", pincode,
+                    master.getCityCode(), state == null ? master.getStateId() : state.getCode(), master.getSource());
+            return new PincodeLookupResponse(pincode, districtName(master.getCityCode()),
+                    state == null ? null : state.getName(), state == null ? null : state.getCode(),
+                    false, List.of(), checkedPerRoute(livePartners, names));
         }
 
-        Map<Integer, String> names = partnerDirectory.names();
         // Enabled partners' rows decide the location; disabled partners (several hold only sample seed rows) are a fallback.
         List<PartnerPincodeEntity> enabledRows = rows.stream()
                 .filter(r -> allowlist.allows(names.get(r.getId().getPartnerId())))
@@ -85,11 +102,7 @@ public class PincodeLookupService {
                         r.isCod(), r.isPrepaid(), r.isOda()))
                 .sorted(Comparator.comparing(PartnerCoverage::name))
                 .toList();
-        List<String> checkedPerRoute = livePartners.stream()
-                .filter(id -> allowlist.allows(names.get(id)))
-                .map(id -> displayName(id, names))
-                .sorted()
-                .toList();
+        List<String> checkedPerRoute = checkedPerRoute(livePartners, names);
         boolean serviceable = partners.stream().anyMatch(p -> p.pickup() || p.delivery());
 
         Flow.step(LOGGER, "Pincode {}: {} / {}, {} enabled partner(s) in list, serviceable {}", pincode,
@@ -97,6 +110,15 @@ public class PincodeLookupService {
         return new PincodeLookupResponse(pincode, districtName(location.getCityCode()),
                 state == null ? null : state.getName(), state == null ? null : state.getCode(),
                 serviceable, partners, checkedPerRoute);
+    }
+
+    /** Enabled live-API partners: checked per origin -> destination when rates are fetched. */
+    private List<String> checkedPerRoute(Set<Integer> livePartners, Map<Integer, String> names) {
+        return livePartners.stream()
+                .filter(id -> allowlist.allows(names.get(id)))
+                .map(id -> displayName(id, names))
+                .sorted()
+                .toList();
     }
 
     private String displayName(Integer partnerId, Map<Integer, String> names) {

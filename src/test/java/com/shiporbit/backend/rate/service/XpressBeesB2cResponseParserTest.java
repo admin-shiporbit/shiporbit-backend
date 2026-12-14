@@ -18,6 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 /** Response shape as received from XpressBees (sample shared 2026-11-17, trimmed). */
 class XpressBeesB2cResponseParserTest {
 
+    private static final BigDecimal GST = new BigDecimal("18");
+
     private static final Map<String, Object> ANSWER = Map.of("status", true, "data", List.of(
             Map.of("id", "1", "name", "Surface Xpressbees 0.5 K.G", "freight_charges", 62, "cod_charges", 30, "total_charges", 92),
             Map.of("id", "2", "name", "Air Xpressbees 0.5 K.G", "freight_charges", 40, "cod_charges", 30, "total_charges", 70),
@@ -40,7 +42,18 @@ class XpressBeesB2cResponseParserTest {
 
     @Test
     void cheapestNonAirOptionIsQuoted() {
-        RateResponse rate = XpressBeesB2cResponseParser.rate(ANSWER, "xpressbees", "XpressBees");
+        // 92 incl. 18% GST -> pre-tax 77.97, GST 14.03; COD 30 -> 25.42 pre-tax; base = 77.97 - 25.42.
+        RateResponse rate = XpressBeesB2cResponseParser.rate(ANSWER, "xpressbees", "XpressBees", GST);
+        assertEquals(new BigDecimal("52.55"), rate.baseFreight());
+        assertEquals(new BigDecimal("25.42"), rate.handlingCharges());
+        assertEquals(new BigDecimal("14.03"), rate.gst());
+        assertEquals(new BigDecimal("92.00"), rate.finalFreight());
+        assertEquals(rate.finalFreight().subtract(rate.gst()), rate.baseFreight().add(rate.handlingCharges()));
+    }
+
+    @Test
+    void zeroIncludedGstKeepsChargesAsIs() {
+        RateResponse rate = XpressBeesB2cResponseParser.rate(ANSWER, "xpressbees", "XpressBees", BigDecimal.ZERO);
         assertEquals(new BigDecimal("62"), rate.baseFreight());
         assertEquals(new BigDecimal("30"), rate.handlingCharges());
         assertEquals(new BigDecimal("92.00"), rate.finalFreight());
@@ -61,7 +74,7 @@ class XpressBeesB2cResponseParserTest {
 
     @Test
     void allOptionsCheapestFirstWithAirMarked() {
-        List<DeliveryPartnerClient.RateOption> options = XpressBeesB2cResponseParser.options(ANSWER, "xpressbees", "XpressBees");
+        List<DeliveryPartnerClient.RateOption> options = XpressBeesB2cResponseParser.options(ANSWER, "xpressbees", "XpressBees", GST);
         assertEquals(List.of("Air Xpressbees 0.5 K.G", "Surface Xpressbees 0.5 K.G", "Xpressbees 1 K.G"),
                 options.stream().map(DeliveryPartnerClient.RateOption::name).toList());
         assertEquals(ServiceMode.AIR, options.get(0).mode());
@@ -75,6 +88,6 @@ class XpressBeesB2cResponseParserTest {
                 Map.of("name", "Air Xpressbees", "freight_charges", 40, "cod_charges", 0, "total_charges", 40)));
         assertEquals(Serviceability.Status.NOT_SERVICEABLE,
                 XpressBeesB2cResponseParser.serviceability(airOnly, "110001", "400001").status());
-        assertThrows(PartnerApiException.class, () -> XpressBeesB2cResponseParser.rate(airOnly, "xpressbees", "XpressBees"));
+        assertThrows(PartnerApiException.class, () -> XpressBeesB2cResponseParser.rate(airOnly, "xpressbees", "XpressBees", GST));
     }
 }

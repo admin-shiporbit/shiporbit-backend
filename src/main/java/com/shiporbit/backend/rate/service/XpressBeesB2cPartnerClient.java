@@ -106,7 +106,7 @@ public class XpressBeesB2cPartnerClient implements DeliveryPartnerClient {
                     HttpStatus.SERVICE_UNAVAILABLE.value());
         }
         Flow.step(LOGGER, "XpressBees: all options {} -> {}", request.sourcePinCode(), request.destinationPinCode());
-        List<RateOption> options = XpressBeesB2cResponseParser.options(answer(request), partnerCode(), partnerName());
+        List<RateOption> options = XpressBeesB2cResponseParser.options(answer(request), partnerCode(), partnerName(), props.includedGstPercent());
         if (options.isEmpty()) {
             throw new PartnerApiException(ErrorCode.PARTNER_BAD_RESPONSE, "XpressBees: no priced option in response", null,
                     HttpStatus.BAD_GATEWAY.value());
@@ -121,7 +121,7 @@ public class XpressBeesB2cPartnerClient implements DeliveryPartnerClient {
                     HttpStatus.SERVICE_UNAVAILABLE.value());
         }
         Flow.step(LOGGER, "XpressBees: rate {} -> {}", request.sourcePinCode(), request.destinationPinCode());
-        RateResponse rate = XpressBeesB2cResponseParser.rate(answer(request), partnerCode(), partnerName());
+        RateResponse rate = XpressBeesB2cResponseParser.rate(answer(request), partnerCode(), partnerName(), props.includedGstPercent());
         LOGGER.debug("XpressBees rate fetched: finalFreight={}", rate.finalFreight());
         return rate;
     }
