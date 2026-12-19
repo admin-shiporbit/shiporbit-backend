@@ -1,6 +1,7 @@
 package com.shiporbit.backend.service;
 
 import com.shiporbit.backend.dto.SignUpRequest;
+import com.shiporbit.backend.entity.UserStatus;
 import com.shiporbit.backend.logging.Flow;
 import com.shiporbit.backend.logging.Mask;
 import org.slf4j.Logger;
@@ -75,7 +76,7 @@ public class AuthServiceImpl implements AuthService {
         user.setEmail(email);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setRole(role);
-        user.setEnabled(true);
+        user.setStatus(UserStatus.ACTIVE);
         user.setFullName(request.fullName().trim());
 
         Users savedUser = userRepository.save(user);
@@ -85,7 +86,7 @@ public class AuthServiceImpl implements AuthService {
                 , savedUser.getEmail()
                 , savedUser.getFullName()
                 , savedUser.getRole().getRole()
-                ,savedUser.isEnabled());
+                ,savedUser.getStatus().name());
     }
 
     @Override

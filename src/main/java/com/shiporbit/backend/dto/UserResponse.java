@@ -7,5 +7,5 @@ public record UserResponse(
         String email,
         String fullName,
         String role,
-        boolean enabled) {
+        String status) {
 }

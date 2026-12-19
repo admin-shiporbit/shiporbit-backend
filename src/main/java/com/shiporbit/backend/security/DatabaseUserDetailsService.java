@@ -1,5 +1,6 @@
 package com.shiporbit.backend.security;
 
+import com.shiporbit.backend.entity.UserStatus;
 import com.shiporbit.backend.entity.Users;
 import com.shiporbit.backend.repository.UserRepository;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -28,7 +29,7 @@ public class DatabaseUserDetailsService implements UserDetailsService {
                 user.getId(),
                 user.getEmail(),
                 user.getPasswordHash(),
-                user.isEnabled(),
+                user.getStatus()== UserStatus.ACTIVE,
                 java.util.List.of(
                         new SimpleGrantedAuthority("ROLE_" + user.getRole().getRole())
                 )

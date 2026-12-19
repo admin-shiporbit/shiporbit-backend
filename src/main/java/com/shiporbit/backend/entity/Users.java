@@ -9,10 +9,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "SO_USERS", uniqueConstraints = @UniqueConstraint(
-        name = "SO_UQ_USERS_EMAIL",
-        columnNames = "EMAIL"
-))
+@Table(name = "SO_USERS")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -42,14 +39,33 @@ public class Users {
     )
     private Role role;
 
-    @Column(name = "ENABLED", nullable = false)
-    private boolean isEnabled;
+    @Enumerated(EnumType.STRING)
+    @Column(name="STATUS", nullable = false,length = 25)
+    private UserStatus status;
+
+    @Column(name="MOBILE", length=15)
+    private String mobile;
 
     @Column(name = "CREATED_AT", updatable = false, nullable = false)
     private LocalDateTime createdAt;
 
-    @Column(name = "UPDATED_AT")
+    @Column(name = "UPDATED_AT", nullable = false)
     private LocalDateTime updatedAt;
+
+    @Column(name="EMAIL_VERIFIED_AT")
+    private LocalDateTime emailVerifiedAt;
+
+    @Column(name="LAST_LOGIN_AT")
+    private LocalDateTime lastLoginAt;
+
+    @Column(name="LOCKED_UNTIL")
+    private LocalDateTime lockedUntil;
+
+    @Column(name="FAILED_LOGIN_ATTEMPTS", nullable = false)
+    private int failedLoginAttempts;
+
+//    @PrePersist
+//    public void prePersist() {}
 
     @PrePersist
     void prePersisit() {
