@@ -46,6 +46,9 @@ public class Users {
     @Column(name="MOBILE", length=15)
     private String mobile;
 
+    @Column(name = "COMPANY_NAME", length = 150)
+    private String companyName;
+
     @Column(name = "CREATED_AT", updatable = false, nullable = false)
     private LocalDateTime createdAt;
 

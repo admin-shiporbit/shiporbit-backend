@@ -13,6 +13,7 @@ public enum NotificationPurpose {
     SIGN_UP(1, 2, "Sign Up OTP"),
     PASSWORD_RESET(1, 3, "Password Reset OTP"),
     WELCOME(3, 1, "Welcome Email"),
+    EMAIL_VERIFICATION(3, 2, "Verify Email"),   // TECH-5 registration
     // Website contact form (contact.service.ContactService)
     CONTACT_ACK(4, 1, "We received your request"),
     CONTACT_TEAM(4, 2, "New contact request");

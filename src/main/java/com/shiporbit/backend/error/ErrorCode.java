@@ -24,9 +24,11 @@ public enum ErrorCode {
     UNAUTHORIZED("SO-AUTH-001", HttpStatus.UNAUTHORIZED, "A valid Bearer token is required"),
     INVALID_CREDENTIALS("SO-AUTH-002", HttpStatus.UNAUTHORIZED, "Invalid email or password"),
     EMAIL_ALREADY_EXISTS("SO-AUTH-003", HttpStatus.CONFLICT, "Email already registered"),
+    MOBILE_ALREADY_EXISTS("SO-AUTH-004", HttpStatus.CONFLICT, "Mobile number already registered"),
     ADDRESS_NOT_FOUND("SO-ADDR-001", HttpStatus.NOT_FOUND, "Address not found"),
     NOTIFICATION_FAILED("SO-NOTIF-001", HttpStatus.BAD_REQUEST, "Notification could not be sent"),
-
+    INVALID_VERIFICATION_TOKEN("SO-AUTH-005", HttpStatus.BAD_REQUEST, "Verification link is invalid or expired"),
+    TOO_MANY_REQUESTS("SO-AUTH-006", HttpStatus.TOO_MANY_REQUESTS, "Too many requests, please try again later"),    
     // ---- rate calculation ----
     INVALID_SHIPMENT("SO-RATE-001", HttpStatus.BAD_REQUEST, "Shipment details are invalid"),
     PARTNER_DISABLED("SO-RATE-002", HttpStatus.UNPROCESSABLE_ENTITY, "Partner or service is disabled"),

@@ -5,6 +5,29 @@ Each entry: what was wrong, why the fix is the chosen approach, and exactly whic
 
 ---
 
+## 2026-12-19 — TECH-5: POST /api/v1/auth/register
+
+**What**: merchant registration with name, email, mobile, company name and password. The user is created as a SELLER in
+PENDING_VERIFICATION, and a verification email is sent. A duplicate email or mobile returns 409. Invalid input returns 400.
+
+**Design**:
+- Mobile: Indian 10-digit number starting 6-9. A +91 / 91 / 0 prefix and spaces are accepted; only the 10 digits are stored.
+- Password policy: 8-72 characters with upper case, lower case, digit and special character.
+- Company name: a new nullable column `SO_USERS.COMPANY_NAME` (V26).
+- Verification token: random, with only the SHA-256 hash stored in `SO_EMAIL_VERIFICATION_TOKEN`. Valid for 24 h (`auth.email-verification-hours`).
+- Email: `UserRegisteredEvent` is handled AFTER_COMMIT on the notification executor, so a rolled-back registration never
+  sends an email and the response doesn't wait for SMTP. The link is `auth.verify-email-url?token=...`. Template `EMAIL_VERIFICATION` is in V26.
+- Race: `saveAndFlush` makes a unique-index violation from two concurrent registrations surface inside `register()`, where it is mapped to 409.
+- `/signup` is unchanged (it still creates ACTIVE users). Remove it once the verify-email endpoint exists.
+
+**Files**: V26__registration.sql; RegisterRequest; Users (companyName); UserRepository.existsByMobile;
+ErrorCode.MOBILE_ALREADY_EXISTS (SO-AUTH-004) + MobileAlreadyExistsException; NotificationPurpose.EMAIL_VERIFICATION;
+EmailVerificationTokenEntity/Repository/Service; event/UserRegisteredEvent + RegistrationEmailListener;
+AuthService/AuthServiceImpl.register; AuthController POST /register; application.yaml `auth.*`;
+tests AuthServiceRegisterTest, RegisterRequestValidationTest.
+
+---
+
 ## 2026-11-24 — Pincode master (V22, V23): valid pincodes with no partner row
 
 **What was wrong**: after V20 (Amazon's corrected list), 447 pincodes had no row in SO_PARTNER_PINCODE at all

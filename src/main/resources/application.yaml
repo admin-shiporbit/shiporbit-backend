@@ -52,6 +52,13 @@ jwt:
   expiration: ${JWT_EXPIRATION_MS:900000}          # access token, ms (15 min)
   refresh-expiration-days: ${JWT_REFRESH_EXPIRATION_DAYS:7}   # refresh token (SO_REFRESH_TOKEN)
 
+auth:
+  # TECH-5: link in the verification email; the token is appended as ?token=...
+  verify-email-url: ${VERIFY_EMAIL_URL:https://www.shiporbit.in/verify-email}
+  email-verification-hours: ${EMAIL_VERIFICATION_HOURS:24}
+  resend-min-interval-seconds: ${RESEND_MIN_INTERVAL_SECONDS:60}
+  resend-max-per-day: ${RESEND_MAX_PER_DAY:5}
+
 delhivery:
   api:
     base-url: ${DELHIVERY_API_BASE_URL:https://ucp-egw.delhivery.com}
