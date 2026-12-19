@@ -46,8 +46,11 @@ logging:
     name: logs/shiporbit-backend.log
 
 jwt:
-  secret: ${JWT_SECRET:EnTz5qcM2E3dGK9rRJtUismhICqcbFYpAHxvQb1sjBs=}
-  expiration: ${JWT_EXPIRATION_MS:900000}
+  # Base64 HMAC key (>= 32 bytes). No default: the app does not start without JWT_SECRET (a committed default
+  # would let anyone forge tokens). Local: set JWT_SECRET in the IntelliJ run configuration / shell.
+  secret: ${JWT_SECRET}
+  expiration: ${JWT_EXPIRATION_MS:900000}          # access token, ms (15 min)
+  refresh-expiration-days: ${JWT_REFRESH_EXPIRATION_DAYS:7}   # refresh token (SO_REFRESH_TOKEN)
 
 delhivery:
   api:

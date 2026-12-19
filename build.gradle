@@ -56,4 +56,6 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// Test-only HMAC key (jwt.secret has no default in application.yaml). Never used outside tests.
+	environment 'JWT_SECRET', 'dGVzdC1vbmx5LWp3dC1zZWNyZXQta2V5LWZvci11bml0LXRlc3RzLTMyYnl0ZXM='
 }
