@@ -58,6 +58,8 @@ auth:
   email-verification-hours: ${EMAIL_VERIFICATION_HOURS:24}
   resend-min-interval-seconds: ${RESEND_MIN_INTERVAL_SECONDS:60}
   resend-max-per-day: ${RESEND_MAX_PER_DAY:5}
+  login-max-failed-attempts: ${LOGIN_MAX_FAILED_ATTEMPTS:5}
+  login-lock-minutes: ${LOGIN_LOCK_MINUTES:15}
 
 delhivery:
   api:

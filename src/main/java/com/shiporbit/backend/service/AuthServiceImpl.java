@@ -28,6 +28,8 @@ import com.shiporbit.backend.repository.RoleRepository;
 import com.shiporbit.backend.repository.UserRepository;
 import jakarta.transaction.Transactional;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import com.shiporbit.backend.security.ShipOrbitUserPrincipal;
@@ -54,6 +56,7 @@ public class AuthServiceImpl implements AuthService {
     private final EmailVerificationTokenService emailVerificationTokenService;
     private final EmailVerificationTokenRepository emailVerificationTokenRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final LoginAttemptService loginAttemptService;
 
     public AuthServiceImpl(
             UserRepository userRepository,
@@ -65,7 +68,8 @@ public class AuthServiceImpl implements AuthService {
             DatabaseUserDetailsService userDetailsService,
             EmailVerificationTokenService emailVerificationTokenService,
             ApplicationEventPublisher eventPublisher,
-            EmailVerificationTokenRepository emailVerificationTokenRepository
+            EmailVerificationTokenRepository emailVerificationTokenRepository,
+            LoginAttemptService loginAttemptService
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -77,6 +81,7 @@ public class AuthServiceImpl implements AuthService {
         this.emailVerificationTokenService = emailVerificationTokenService;
         this.eventPublisher = eventPublisher;
         this.emailVerificationTokenRepository = emailVerificationTokenRepository;
+        this.loginAttemptService = loginAttemptService;
     }
 
     @Override
@@ -221,12 +226,23 @@ public class AuthServiceImpl implements AuthService {
     public AuthResponse login(LoginRequest request) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         Flow.step(LOGGER, "Login: authenticating {}", Mask.email(email));
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(email, request.password())
-        );
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(email, request.password()));
+        } catch (BadCredentialsException e) {
+            // wrong password (or unknown email - Spring reports both the same way): count it, may lock the account
+            loginAttemptService.onFailure(email);
+            Flow.step(LOGGER, "Login: bad credentials for {}", Mask.email(email));
+            throw e;   // still the generic 401
+        } catch (LockedException e) {
+            Flow.step(LOGGER, "Login: account locked {}", Mask.email(email));
+            throw e;   // generic 401, attempt not counted
+        }
 
         ShipOrbitUserPrincipal userDetails =
                 (ShipOrbitUserPrincipal) authentication.getPrincipal();
+        loginAttemptService.onSuccess(userDetails.userId());
         String accessToken = jwtService.generateToken(userDetails);
         String refreshToken = refreshTokenService.issue(userDetails.userId());
         Flow.step(LOGGER, "Login: success for user {} - JWT issued, expires in {} s; refresh token issued", userDetails.userId(),

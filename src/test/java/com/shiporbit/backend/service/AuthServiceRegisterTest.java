@@ -41,10 +41,11 @@ class AuthServiceRegisterTest {
     private final EmailVerificationTokenService tokens = mock(EmailVerificationTokenService.class);
     private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     private final EmailVerificationTokenRepository emailVerificationTokenRepository = mock(EmailVerificationTokenRepository.class);
+    private final LoginAttemptService loginAttemptService = mock(LoginAttemptService.class);
 
     private final AuthServiceImpl service = new AuthServiceImpl(users, encoder, roles,
             mock(AuthenticationManager.class), mock(JwtService.class), mock(RefreshTokenService.class),
-            mock(DatabaseUserDetailsService.class), tokens, events,emailVerificationTokenRepository);
+            mock(DatabaseUserDetailsService.class), tokens, events,emailVerificationTokenRepository,loginAttemptService);
 
     private static final RegisterRequest REQUEST = new RegisterRequest(
             " Saurabh ", " Saurabh@Example.COM ", "+91 9876543210", " ShipOrbit ", "Passw0rd!");

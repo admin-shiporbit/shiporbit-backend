@@ -30,6 +30,7 @@ public class DatabaseUserDetailsService implements UserDetailsService {
                 user.getEmail(),
                 user.getPasswordHash(),
                 user.getStatus()== UserStatus.ACTIVE,
+                user.getLockedUntil() == null || user.getLockedUntil().isBefore(java.time.LocalDateTime.now()),
                 java.util.List.of(
                         new SimpleGrantedAuthority("ROLE_" + user.getRole().getRole())
                 )

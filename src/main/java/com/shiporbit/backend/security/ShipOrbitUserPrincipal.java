@@ -11,6 +11,7 @@ public record ShipOrbitUserPrincipal(
         String email,
         String password,
         boolean enabled,
+        boolean accountNonLocked,
         Collection<? extends GrantedAuthority> authorities
 ) implements UserDetails {
 
@@ -32,5 +33,10 @@ public record ShipOrbitUserPrincipal(
     @Override
     public boolean isEnabled() {
         return enabled;
+    }
+
+    @Override
+    public boolean isAccountNonLocked() {
+        return accountNonLocked;
     }
 }
