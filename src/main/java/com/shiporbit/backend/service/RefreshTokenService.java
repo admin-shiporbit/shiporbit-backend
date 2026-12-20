@@ -110,6 +110,18 @@ public class RefreshTokenService {
                     repository.save(t);
                 });
     }
+    /** Logout (public): revokes the token if it exists and is active. Unknown/used token: ignored. */
+    @Transactional
+    public void revoke(String rawToken) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        repository.findByTokenHash(hash(rawToken))
+                .filter(t -> t.isActive(now))
+                .ifPresent(t -> {
+                    t.setRevokedAt(now);
+                    repository.save(t);
+                    Flow.step(LOGGER, "Logout: refresh token revoked for user {}", t.getUserId());
+                });
+    }
 
     static String newRawToken() {
         byte[] bytes = new byte[TOKEN_BYTES];

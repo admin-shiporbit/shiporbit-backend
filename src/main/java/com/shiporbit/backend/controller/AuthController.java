@@ -69,21 +69,9 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Map<String,String>> bye(Authentication authentication,
-                                                  @RequestBody(required = false) RefreshRequest request){
-        String userName = authentication.getName();
-
-        // Revoke the refresh token so it cannot mint new access tokens; the access token expires on its own.
-        if (authentication.getPrincipal() instanceof ShipOrbitUserPrincipal principal) {
-            authService.logout(principal.userId(), request);
-        }
-        SecurityContextHolder.clearContext();
-
-
-        com.shiporbit.backend.logging.Flow.step(log, "Logout: user {} logged out",
-                com.shiporbit.backend.logging.Mask.email(userName));
-
-        return ResponseEntity.ok(Map.of("message","Logged out successfully", "user",userName));
+    public Map<String, String> logout(@Valid @RequestBody RefreshRequest request) {
+        authService.logout(request);
+        return Map.of("message", "Logged out successfully");
     }
 
     /** TECH -6 activate the account*/

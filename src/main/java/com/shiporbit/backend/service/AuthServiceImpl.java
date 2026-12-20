@@ -268,9 +268,9 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    public void logout(UUID userId, RefreshRequest request) {
+    public void logout(RefreshRequest request) {
         if (request != null && request.refreshToken() != null && !request.refreshToken().isBlank()) {
-            refreshTokenService.revoke(request.refreshToken(), userId);
+            refreshTokenService.revoke(request.refreshToken());
         }
     }
 

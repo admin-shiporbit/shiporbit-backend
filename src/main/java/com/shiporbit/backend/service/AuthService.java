@@ -22,7 +22,7 @@ public interface AuthService {
     AuthResponse refresh(RefreshRequest request);
 
     /** Revokes the user's refresh token (if given); the access token simply expires. */
-    void logout(UUID userId, RefreshRequest request);
+    void logout(RefreshRequest request);
 
     void verifyEmail(String token);
 

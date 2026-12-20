@@ -46,8 +46,7 @@ public class SecurityConfig {
 
                             // This specific endpoint requires JWT
                             .requestMatchers(
-                                    "/api/v1/auth/me",
-                                    "/api/v1/auth/logout"
+                                    "/api/v1/auth/me"
                             ).authenticated()
 
                             // Keep all your existing auth APIs public
