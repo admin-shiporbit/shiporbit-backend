@@ -5,6 +5,32 @@ Each entry: what was wrong, why the fix is the chosen approach, and exactly whic
 
 ---
 
+## 2026-12-20 — TECH-6/7/8/9: email verification, login lockout, public logout, forgot/reset password
+
+- **TECH-6:**
+  - `GET /api/v1/auth/verify?token=` activates a PENDING user. The token is single use (atomic UPDATE) and expires; other open links are invalidated. A bad token returns SO-AUTH-005 (400).
+  - `POST /api/v1/auth/verify/resend` always returns 202. A link is sent only to PENDING users; the limit is 1 per minute and 5 per day, otherwise 429 SO-AUTH-006.
+  - The email idempotency key uses the token id.
+- **TECH-7:**
+  - After 5 wrong passwords the account is locked for 15 min (`LOCKED_UNTIL`). The counter is an atomic UPDATE in `UserRepository`, driven by `LoginAttemptService`.
+  - A successful login resets the counter and sets `LAST_LOGIN_AT`.
+  - Every failure returns the generic 401 SO-AUTH-002.
+  - Config: `auth.login-*`.
+- **TECH-8:** `POST /auth/logout` is now public and revokes by refresh token only, so it works after the access token expires. A missing body returns 400.
+- **TECH-9:**
+  - `POST /auth/forgot-password` always returns 202. A link is sent only to ACTIVE or PENDING users, within the resend rate limit; when the limit is hit the email is skipped silently, with no 429, so the response doesn't reveal the account.
+  - `POST /auth/reset-password` takes `{token, newPassword}` (register password policy). The token is single use with 30 min expiry.
+  - On reset: the lock and counter are cleared, a PENDING user becomes ACTIVE, and **all refresh tokens are revoked**. A bad token returns SO-AUTH-007 (400).
+  - Template `PASSWORD_RESET_LINK` (V27); the V4 OTP template is unchanged.
+- `GlobalExceptionHandler`: a missing request body now returns "Request body is missing" instead of a Java method signature.
+
+**Files (TECH-9):** V27__password_reset_template.sql; NotificationPurpose.PASSWORD_RESET_LINK; ErrorCode.INVALID_RESET_TOKEN +
+InvalidResetTokenException; PasswordResetTokenEntity/Repository/Service; PasswordResetService; event/PasswordResetRequestedEvent +
+PasswordResetEmailListener; dto/ForgotPasswordRequest, ResetPasswordRequest; AuthController; application.yaml `auth.reset-password-url`,
+`auth.password-reset-minutes`; test PasswordResetServiceTest.
+
+---
+
 ## 2026-12-19 — TECH-5: POST /api/v1/auth/register
 
 **What**: merchant registration with name, email, mobile, company name and password. The user is created as a SELLER in

@@ -1,7 +1,9 @@
 package com.shiporbit.backend.controller;
 
 
+import com.shiporbit.backend.dto.ForgotPasswordRequest;
 import com.shiporbit.backend.dto.RegisterRequest;
+import com.shiporbit.backend.dto.ResetPasswordRequest;
 import com.shiporbit.backend.dto.ResendVerificationRequest;
 import com.shiporbit.backend.dto.SignUpRequest;
 import com.shiporbit.backend.dto.UserResponse;
@@ -10,6 +12,7 @@ import com.shiporbit.backend.jwt.AuthResponse;
 import com.shiporbit.backend.jwt.LoginRequest;
 import com.shiporbit.backend.jwt.RefreshRequest;
 import com.shiporbit.backend.service.AuthService;
+import com.shiporbit.backend.service.PasswordResetService;
 import com.shiporbit.backend.security.ShipOrbitUserPrincipal;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
@@ -29,6 +32,24 @@ public class AuthController {
 
     @Autowired
     private AuthService authService;
+
+    @Autowired
+    private PasswordResetService passwordResetService;
+
+    /** TECH-9: always 202 with the same message, whether or not the email exists. */
+    @PostMapping("/forgot-password")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public Map<String, String> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        passwordResetService.forgotPassword(request.email());
+        return Map.of("message", "If an account exists for this email, a password reset link has been sent.");
+    }
+
+    /** TECH-9: sets the new password; the token works once. All refresh tokens of the user are revoked. */
+    @PostMapping("/reset-password")
+    public Map<String, String> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        passwordResetService.resetPassword(request.token(), request.newPassword());
+        return Map.of("message", "Password changed. Please log in with your new password.");
+    }
 
     @PostMapping("/signup")
     public UserResponse signup(@Valid @RequestBody SignUpRequest request) {

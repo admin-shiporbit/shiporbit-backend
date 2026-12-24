@@ -46,7 +46,11 @@ public class GlobalExceptionHandler {
     // Malformed JSON or a value that cannot be parsed (e.g. unknown enum like "paymentMode": "CASH").
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> unreadableBody(HttpMessageNotReadableException ex) {
-        return respond(ErrorCode.MALFORMED_REQUEST, ex.getMostSpecificCause().getMessage(), null);
+        String message = String.valueOf(ex.getMostSpecificCause().getMessage());
+        if (message.startsWith("Required request body is missing")) {
+            message = "Request body is missing";   // the raw text names our Java method signature
+        }
+        return respond(ErrorCode.MALFORMED_REQUEST, message, null);
     }
 
     // @Validated controller parameters, e.g. @Pattern on @RequestParam (RateCardController /lane).

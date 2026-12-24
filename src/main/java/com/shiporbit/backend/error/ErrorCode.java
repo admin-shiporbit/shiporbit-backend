@@ -28,7 +28,8 @@ public enum ErrorCode {
     ADDRESS_NOT_FOUND("SO-ADDR-001", HttpStatus.NOT_FOUND, "Address not found"),
     NOTIFICATION_FAILED("SO-NOTIF-001", HttpStatus.BAD_REQUEST, "Notification could not be sent"),
     INVALID_VERIFICATION_TOKEN("SO-AUTH-005", HttpStatus.BAD_REQUEST, "Verification link is invalid or expired"),
-    TOO_MANY_REQUESTS("SO-AUTH-006", HttpStatus.TOO_MANY_REQUESTS, "Too many requests, please try again later"),    
+    TOO_MANY_REQUESTS("SO-AUTH-006", HttpStatus.TOO_MANY_REQUESTS, "Too many requests, please try again later"),
+    INVALID_RESET_TOKEN("SO-AUTH-007", HttpStatus.BAD_REQUEST, "Reset link is invalid or expired"),
     // ---- rate calculation ----
     INVALID_SHIPMENT("SO-RATE-001", HttpStatus.BAD_REQUEST, "Shipment details are invalid"),
     PARTNER_DISABLED("SO-RATE-002", HttpStatus.UNPROCESSABLE_ENTITY, "Partner or service is disabled"),
