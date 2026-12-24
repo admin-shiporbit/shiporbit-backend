@@ -60,7 +60,40 @@ auth:
   resend-max-per-day: ${RESEND_MAX_PER_DAY:5}
   login-max-failed-attempts: ${LOGIN_MAX_FAILED_ATTEMPTS:5}
   login-lock-minutes: ${LOGIN_LOCK_MINUTES:15}
-
+  reset-password-url: ${RESET_PASSWORD_URL:https://www.shiporbit.in/reset-password}
+  password-reset-minutes: ${PASSWORD_RESET_MINUTES:30}
+  rate-limit:
+    enabled: ${AUTH_RATE_LIMIT_ENABLED:true}
+    proxy-key: ${AUTH_PROXY_KEY:}
+    endpoints:
+      login:
+        path: /api/v1/auth/login
+        per-minute: 10
+        per-hour: 100
+      register:
+        path: /api/v1/auth/register
+        per-minute: 5
+        per-hour: 20
+      forgot-password:
+        path: /api/v1/auth/forgot-password
+        per-minute: 5
+        per-hour: 20
+      resend-verification:
+        path: /api/v1/auth/verify/resend
+        per-minute: 5
+        per-hour: 20
+      verify:
+        path: /api/v1/auth/verify
+        per-minute: 20
+        per-hour: 200
+      reset-password:
+        path: /api/v1/auth/reset-password
+        per-minute: 20
+        per-hour: 200
+      refresh:
+        path: /api/v1/auth/refresh
+        per-minute: 30
+        per-hour: 600
 delhivery:
   api:
     base-url: ${DELHIVERY_API_BASE_URL:https://ucp-egw.delhivery.com}
